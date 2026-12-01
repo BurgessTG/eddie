@@ -108,6 +108,7 @@ impl AudioEngine {
             seek_generation: AtomicU64::new(0),
             seek_at: AtomicU64::new(0),
             applied_generation: AtomicU64::new(0),
+            clock_seq: AtomicU64::new(0),
             block_start: AtomicU64::new(0),
             block_end: AtomicU64::new(0),
             block_nanos: AtomicU64::new(0),
@@ -145,7 +146,11 @@ impl AudioEngine {
                 voices: HashMap::new(),
                 description: name,
             },
-            Err((mixer, error)) => {
+            Err((returned, error)) => {
+                let (shared, commands, mixer) = match returned {
+                    Some(mixer) => (shared, commands, mixer),
+                    None => Self::parts(),
+                };
                 let stop = spawn_null(mixer);
                 Self {
                     shared,
@@ -225,8 +230,20 @@ impl AudioEngine {
         {
             return self.shared.seek_at.load(Ordering::Acquire) as f64 / RATE;
         }
-        let start = self.shared.block_start.load(Ordering::Relaxed) as f64;
-        let end = self.shared.block_end.load(Ordering::Relaxed) as f64;
+        let (start, end, nanos) = loop {
+            let s1 = self.shared.clock_seq.load(Ordering::Acquire);
+            if s1 & 1 != 0 {
+                std::hint::spin_loop();
+                continue;
+            }
+            let start = self.shared.block_start.load(Ordering::Relaxed);
+            let end = self.shared.block_end.load(Ordering::Relaxed);
+            let nanos = self.shared.block_nanos.load(Ordering::Relaxed);
+            std::sync::atomic::fence(Ordering::Acquire);
+            if self.shared.clock_seq.load(Ordering::Relaxed) == s1 {
+                break (start as f64, end as f64, nanos);
+            }
+        };
         // Nothing before the last seek is heard on this timeline.
         let floor = self.shared.seek_at.load(Ordering::Acquire) as f64;
         if matches!(self.output, Output::Manual(_)) {
@@ -234,11 +251,8 @@ impl AudioEngine {
         }
         // Interpolate between blocks: the block rendered at `nanos` starts
         // being heard one device latency later.
-        let since =
-            self.shared
-                .now_nanos()
-                .saturating_sub(self.shared.block_nanos.load(Ordering::Relaxed)) as f64
-                - self.shared.latency_nanos.load(Ordering::Relaxed) as f64;
+        let since = self.shared.now_nanos().saturating_sub(nanos) as f64
+            - self.shared.latency_nanos.load(Ordering::Relaxed) as f64;
         // Before the latency elapses this is still inside earlier blocks.
         let heard = start + since * 1e-9 * RATE;
         let heard = (heard.max(floor).min(end) * 1000.0) as u64;

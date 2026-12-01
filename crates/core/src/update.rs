@@ -130,6 +130,36 @@ impl Release {
     }
 }
 
+/// Upper bound on an update archive so a bogus manifest cannot fill the disk.
+const MAX_DOWNLOAD_BYTES: u64 = 512 * 1024 * 1024;
+
+fn is_https(url: &str) -> bool {
+    url.get(..8)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("https://"))
+}
+
+fn is_loopback_http(url: &str) -> bool {
+    let Some(rest) = url
+        .get(..7)
+        .filter(|prefix| prefix.eq_ignore_ascii_case("http://"))
+        .map(|_| &url[7..])
+    else {
+        return false;
+    };
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let host = host
+        .strip_prefix('[')
+        .and_then(|s| s.split(']').next())
+        .unwrap_or_else(|| host.split(':').next().unwrap_or(""));
+    host.eq_ignore_ascii_case("localhost") || host == "127.0.0.1" || host == "::1"
+}
+
+/// Whether `url` is safe to open as release notes or download an update from:
+/// HTTPS anywhere, or plain HTTP only to loopback test servers.
+pub fn safe_url(url: &str) -> bool {
+    is_https(url) || is_loopback_http(url)
+}
+
 /// An agent that refuses plain HTTP whenever `url` is HTTPS, redirects
 /// included.
 fn agent(url: &str) -> ureq::Agent {
@@ -137,7 +167,7 @@ fn agent(url: &str) -> ureq::Agent {
         ureq::Agent::config_builder()
             .timeout_global(Some(Duration::from_secs(600)))
             .timeout_connect(Some(Duration::from_secs(15)))
-            .https_only(url.starts_with("https:"))
+            .https_only(is_https(url))
             .http_status_as_error(false)
             .user_agent(concat!("eddie/", env!("CARGO_PKG_VERSION")))
             .build(),
@@ -206,6 +236,12 @@ fn fetch_manifest(agent: &ureq::Agent, url: &str) -> Result<Option<Release>, Str
 /// SHA-256 its manifest gives.
 pub fn download(file: &Download, to: &Path) -> Result<(), String> {
     let failed = |error: &dyn std::fmt::Display| format!("The download failed: {error}");
+    if !safe_url(&file.url) {
+        return Err(failed(&"refusing an insecure download address"));
+    }
+    if file.size == 0 || file.size > MAX_DOWNLOAD_BYTES {
+        return Err(failed(&"the published file size is out of range"));
+    }
     let response = agent(&file.url)
         .get(&file.url)
         .call()

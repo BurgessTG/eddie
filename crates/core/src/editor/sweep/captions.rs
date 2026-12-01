@@ -143,7 +143,8 @@ pub fn caption_chunks(segment: &TranscriptSegment) -> Vec<CaptionChunk> {
                 });
             };
             for word in words {
-                let next_len = group.iter().map(|w| w.2.len() + 1).sum::<usize>() + word.2.len();
+                let next_len = group.iter().map(|w| w.2.chars().count() + 1).sum::<usize>()
+                    + word.2.chars().count();
                 let next_duration = group.first().map(|first| word.1 - first.0).unwrap_or(0.0);
                 let ends_sentence = ends_with_any(&word.2, ".?!");
                 // A sentence may run a little long rather than leave its
@@ -189,7 +190,7 @@ pub fn caption_chunks(segment: &TranscriptSegment) -> Vec<CaptionChunk> {
             .collect(),
     );
     for (_, _, word) in &words {
-        if !current.is_empty() && current.len() + 1 + word.len() > MAX_CHARS {
+        if !current.is_empty() && current.chars().count() + 1 + word.chars().count() > MAX_CHARS {
             pieces.push(std::mem::take(&mut current));
         }
         if !current.is_empty() {
@@ -203,7 +204,7 @@ pub fn caption_chunks(segment: &TranscriptSegment) -> Vec<CaptionChunk> {
     if pieces.is_empty() {
         return Vec::new();
     }
-    let total_chars: usize = pieces.iter().map(|piece| piece.len()).sum();
+    let total_chars: usize = pieces.iter().map(|piece| piece.chars().count()).sum();
     let duration = segment.end - segment.start;
     let mut cursor = segment.start;
     let last_index = pieces.len() - 1;
@@ -214,7 +215,7 @@ pub fn caption_chunks(segment: &TranscriptSegment) -> Vec<CaptionChunk> {
             let end = if index == last_index {
                 segment.end
             } else if total_chars > 0 {
-                cursor + duration * text.len() as f64 / total_chars as f64
+                cursor + duration * text.chars().count() as f64 / total_chars as f64
             } else {
                 segment.end
             };

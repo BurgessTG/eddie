@@ -1220,3 +1220,46 @@ fn key_buttons_and_fields_animate_a_clip_from_the_playhead() {
     click(&mut rt, "details-color-reset");
     assert!(clip(&rt, id).keyframes.exposure.is_empty());
 }
+
+#[test]
+fn mask_none_discards_focused_field_and_rotation_slider_uses_whole_degrees() {
+    let (mut rt, id) = window(ClipKind::Video);
+    reveal(&mut rt, "details-mask-circle");
+    click(&mut rt, "details-mask-circle");
+    assert!(clip(&rt, id).mask.is_some());
+
+    // Dragging the rotation slider lands on whole degrees instead of 0.1° fractions.
+    reveal(&mut rt, "details-mask-rotation-slider");
+    let ([x, y, w, h], _) = rt
+        .presented("details-mask-rotation-slider")
+        .expect("mask rotation slider");
+    let cy = y + h / 2.0;
+    rt.pointer_move(x + w * 0.5, cy);
+    rt.frame(FRAME);
+    rt.pointer_down(x + w * 0.5, cy);
+    rt.frame(FRAME);
+    rt.pointer_move(x + w * 0.63, cy);
+    rt.frame(FRAME);
+    rt.pointer_up(x + w * 0.63, cy);
+    rt.frame(FRAME);
+    let rot = clip(&rt, id).mask.expect("mask").rotation;
+    assert_ne!(rot, 0.0);
+    assert_eq!(
+        rot.fract(),
+        0.0,
+        "rotation slider should step in whole degrees: {rot}"
+    );
+
+    // Clicking None while a mask field is focused must not resurrect the mask on blur.
+    reveal(&mut rt, "details-mask-width");
+    click(&mut rt, "details-mask-width");
+    rt.paste("60");
+    rt.frame(FRAME);
+    reveal(&mut rt, "details-mask-none");
+    click(&mut rt, "details-mask-none");
+    rt.frame(FRAME);
+    assert!(
+        clip(&rt, id).mask.is_none(),
+        "blurring the old mask field must not re-enable the cleared mask"
+    );
+}

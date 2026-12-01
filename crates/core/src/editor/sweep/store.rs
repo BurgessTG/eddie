@@ -58,11 +58,14 @@ pub fn save(dir: &Path, path: &str, data: &SweepData) -> Result<(), String> {
 
 /// Atomically replace `target` in `dir`, private from creation on Unix.
 fn write_private(dir: &Path, target: &Path, body: &serde_json::Value) -> Result<(), String> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT_TMP: AtomicU64 = AtomicU64::new(1);
     std::fs::create_dir_all(dir).map_err(|error| error.to_string())?;
-    let temporary = target.with_extension(format!("{}.tmp", std::process::id()));
+    let seq = NEXT_TMP.fetch_add(1, Ordering::Relaxed);
+    let temporary = target.with_extension(format!("{}.{seq}.tmp", std::process::id()));
     let result = (|| -> std::io::Result<()> {
         let mut options = std::fs::OpenOptions::new();
-        options.write(true).create(true).truncate(true);
+        options.write(true).create_new(true);
         // Transcripts are private like the settings file.
         #[cfg(unix)]
         {

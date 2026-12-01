@@ -52,7 +52,11 @@ impl Scaler {
         // SAFETY: a pure query on a pixel format value.
         let resizable = unsafe { ffmpeg::ffi::sws_isSupportedOutput(source.into()) } > 0;
         let middle = if !resizable {
-            Pixel::YUV420P
+            if has_alpha_or_palette(source) {
+                Pixel::RGBA
+            } else {
+                Pixel::YUV420P
+            }
         } else {
             planar_rgb(source).unwrap_or(source)
         };
@@ -165,4 +169,15 @@ fn planar_rgb(format: ffmpeg::format::Pixel) -> Option<ffmpeg::format::Pixel> {
     } else {
         ffmpeg::format::Pixel::GBRP
     })
+}
+
+/// Formats with alpha or a palette (such as PAL8 PNGs and GIFs) must not route
+/// through YUV420P when swscale cannot output their native format directly.
+fn has_alpha_or_palette(format: ffmpeg::format::Pixel) -> bool {
+    use ffmpeg::ffi::{av_pix_fmt_desc_get, AV_PIX_FMT_FLAG_ALPHA, AV_PIX_FMT_FLAG_PAL};
+    // SAFETY: a pure lookup that returns a static descriptor or null.
+    let Some(desc) = (unsafe { av_pix_fmt_desc_get(format.into()).as_ref() }) else {
+        return false;
+    };
+    desc.flags & (AV_PIX_FMT_FLAG_ALPHA as u64 | AV_PIX_FMT_FLAG_PAL as u64) != 0
 }

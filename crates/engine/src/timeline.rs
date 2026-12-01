@@ -206,8 +206,16 @@ impl Timeline {
                     && (0.0..=MAX_TIMELINE_SECONDS).contains(&clip.duration)
                     && clip.start.abs() <= MAX_TIMELINE_SECONDS
                     && clip.end() <= MAX_TIMELINE_SECONDS
+                    && clip.opacity.is_finite()
+                    && clip.volume.is_finite()
+                    && clip.fade_in.is_finite()
+                    && clip.fade_in >= 0.0
+                    && clip.fade_out.is_finite()
+                    && clip.fade_out >= 0.0
+                    && clip.words.iter().all(|word| word.is_finite())
                     && clip.transform.is_valid()
                     && clip.color.is_valid()
+                    && clip.text.is_valid()
                     && (crate::MIN_SPEED..=crate::MAX_SPEED).contains(&clip.speed)
                     && clip.transition.is_none_or(|t| t.is_valid())
                     && clip.keys_fit()

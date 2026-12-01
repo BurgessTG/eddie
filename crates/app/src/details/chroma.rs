@@ -6,27 +6,35 @@
 //! (`crate::monitor::picture::pick_key`).
 
 use openreel_engine::{ChromaKey, Clip, ClipId, KEY_BLUE, KEY_GREEN, Rgb};
-use rune::El;
+use rune::{El, row};
 
 use super::fields::Field;
-use super::rows::{button_row, checkbox, prop_row, section, slider_row, value_field};
+use super::rows::{button_row, prop_row, section, slider_row, value_field};
 use crate::app::Ui;
 use crate::theme::{self, Variant};
 
 pub(super) fn card(ui: &Ui, id: ClipId, clip: &Clip, value_w: f32, card_inner: f32) -> El {
-    let mut rows = vec![checkbox(
-        id,
+    let toggle = theme::checkbox(
         "details-chroma",
         "Key out a colour",
         "Clear the parts of the picture near one colour, such as a green screen, so the lanes under it show through",
         clip.chroma.is_some(),
-        |clip| {
+    )
+    .on_press(move |ui: &mut Ui| {
+        if let Some(clip) = ui.editor.timeline.clip_mut(id) {
             clip.chroma = match clip.chroma {
-                Some(_) => None,
+                Some(_) => {
+                    ui.details.discard_focus();
+                    if ui.key_pick == Some(id) {
+                        ui.key_pick = None;
+                    }
+                    None
+                }
                 None => Some(ChromaKey::default()),
-            }
-        },
-    )];
+            };
+        }
+    });
+    let mut rows = vec![row().w_full().child(toggle)];
     let Some(key) = clip.chroma else {
         return section("Chroma key", rows);
     };

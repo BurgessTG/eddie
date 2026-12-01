@@ -34,11 +34,11 @@ jobs:
     steps:
       - name: Install build and test dependencies
         # git comes first so checkout clones instead of downloading an
-        # archive. The fonts are for titles (fc-match) and the window.
+        # archive. ttf-liberation supplies the monospace font (fc-match).
         run: |
           pacman -Syu --noconfirm --needed \
             base-devel git rustup clang cmake pkgconf \
-            ffmpeg alsa-lib gtk3 fontconfig ttf-liberation inter-font
+            ffmpeg alsa-lib gtk3 fontconfig ttf-liberation
       - uses: actions/checkout@v4
       - name: Rust toolchain (the mise.toml pin)
         run: |

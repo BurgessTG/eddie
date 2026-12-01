@@ -97,6 +97,13 @@ impl State {
             entry.edit.focused = false;
         }
     }
+
+    /// Drop focus without committing the previously edited field (used when a
+    /// card Reset or disable button fires on the same frame a field blurred).
+    pub(super) fn discard_focus(&mut self) {
+        self.focused = None;
+        self.blur();
+    }
 }
 
 /// Once per frame, before the editor's own: the typed values, then the

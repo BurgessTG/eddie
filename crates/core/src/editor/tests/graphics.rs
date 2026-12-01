@@ -213,3 +213,42 @@ fn a_shape_slider_shows_drafts_while_held_and_draws_in_full_when_let_go() {
     assert_eq!(source(&app), before);
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn shape_edit_invalidates_still_key_and_undo_during_drag_preserves_redo_draft() {
+    let dir = std::env::temp_dir().join(format!("eddie-graphics-undo-{}", std::process::id()));
+    let mut app = editor_with_video(&dir);
+    run(&mut app, "addShape({kind: 'star', fill: '#FF3B30'}, 0);").unwrap();
+    app.end_frame(false, false);
+    let id = graphic_clips(&app)[0].id;
+    let first_key = app.still_target(0.0, PREVIEW_W).unwrap().key;
+
+    // Editing a shape while paused changes its StillKey so stale stills are never reused.
+    app.edit_clip_shape(id, |shape| {
+        shape.fill = Some(openreel_engine::Rgb::parse("#0078FF").unwrap());
+    });
+    app.end_frame(false, false);
+    let edited_key = app.still_target(0.0, PREVIEW_W).unwrap().key;
+    assert_ne!(
+        first_key, edited_key,
+        "editing a shape must produce a distinct StillKey"
+    );
+
+    // Undo mid-drag then release pointer: Redo must still have its draft file on disk.
+    app.end_frame(true, false);
+    app.edit_clip_shape(id, |shape| shape.ratio = 1.6);
+    let draft = app.timeline.clip(id).unwrap().source.clone().unwrap();
+    assert!(Path::new(&draft).is_file());
+    assert!(app.step_history(false), "undo mid-drag");
+    app.end_frame(false, false);
+    assert!(
+        Path::new(&draft).is_file(),
+        "draft referenced by Redo stack must not be deleted"
+    );
+    assert!(app.step_history(true), "redo back to drafted shape");
+    assert_eq!(
+        app.timeline.clip(id).unwrap().source.as_deref(),
+        Some(draft.as_str())
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}

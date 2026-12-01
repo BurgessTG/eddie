@@ -359,21 +359,25 @@ fn encode(sheet: Vec<u8>, grid: &Grid, filters: &str, quality: u32) -> MediaResu
         .map_err(|e| format!("start ffmpeg for contact sheet: {e}"))?;
     let mut stdin = child.stdin.take().expect("piped stdin");
     let writer = thread::spawn(move || stdin.write_all(&sheet));
+    let mut stderr = child.stderr.take().expect("piped stderr");
+    let stderr_reader = thread::spawn(move || {
+        let mut errors = String::new();
+        let _ = stderr.read_to_string(&mut errors);
+        errors
+    });
     let mut jpeg = Vec::new();
-    let mut errors = String::new();
-    child
+    let read = child
         .stdout
         .take()
         .expect("piped stdout")
-        .read_to_end(&mut jpeg)
-        .map_err(|e| format!("read contact sheet: {e}"))?;
-    let _ = child
-        .stderr
-        .take()
-        .expect("piped stderr")
-        .read_to_string(&mut errors);
+        .read_to_end(&mut jpeg);
+    if read.is_err() {
+        let _ = child.kill();
+    }
     let status = child.wait().map_err(|e| format!("ffmpeg: {e}"))?;
+    let errors = stderr_reader.join().unwrap_or_default();
     let written = writer.join().map_err(|_| "contact sheet writer panicked")?;
+    read.map_err(|e| format!("read contact sheet: {e}"))?;
     if !status.success() || written.is_err() || !jpeg.starts_with(&[0xFF, 0xD8]) {
         return Err(crate::cli::cannot_draw_text(&errors)
             .unwrap_or_else(|| format!("contact sheet failed: {}", errors.trim())));

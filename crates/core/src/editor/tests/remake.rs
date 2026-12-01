@@ -291,3 +291,92 @@ fn a_stabilized_clip_keeps_its_stretch_and_turns_round_and_back_as_shot() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_stabilized_clip_can_be_captioned_from_its_originals_transcript() {
+    let mut app = Editor::headless();
+    let original = "/m/talk.mp4";
+    let steady = "/tmp/steady.mov";
+    let make_asset = |path: &str, name: &str, duration: f64, transcript| BinAsset {
+        info: MediaInfo {
+            path: path.to_owned(),
+            name: name.to_owned(),
+            duration,
+            width: 1920,
+            height: 1080,
+            fps: 30.0,
+            has_video: true,
+            has_audio: true,
+            alpha: false,
+            photo: false,
+        },
+        size_bytes: 0,
+        state: AssetState::Ready,
+        peaks: Vec::new(),
+        beats: None,
+        thumbs: Vec::new(),
+        sweep: sweep::SweepData {
+            transcript,
+            ..Default::default()
+        },
+    };
+    app.assets.push(make_asset(
+        original,
+        "talk.mp4",
+        10.0,
+        vec![sweep::TranscriptSegment {
+            start: 5.5,
+            end: 7.0,
+            speaker: None,
+            text: "Steady shot speaking".to_owned(),
+            words: Vec::new(),
+            session: None,
+        }],
+    ));
+    app.made
+        .push(make_asset(steady, "steady.mov", 5.0, Vec::new()));
+    // Stabilized file covers original [4.0, 9.0]; clip starts at timeline 2.0 showing
+    // file [1.0, 4.0] = original [5.0, 8.0]. Transcript [5.5, 7.0] lands at timeline [2.5, 4.0].
+    let id = app
+        .timeline
+        .add_media_clip("talk", ClipKind::Video, 0, 2.0, 3.0, 1.0, steady);
+    app.timeline.clip_mut(id).unwrap().remade = Some(openreel_engine::Remade {
+        original: original.to_owned(),
+        start: 4.0,
+        end: 9.0,
+        reverse: false,
+        stabilize: Some(Stabilize::Recommended),
+    });
+
+    assert!(app.clip_details(id).unwrap().can_caption);
+    let added = app
+        .add_captions_for_clip(id, openreel_engine::TitleStyle::default())
+        .expect("stabilized clip should caption from original transcript");
+    assert_eq!(added, 1);
+    let caption = app
+        .timeline
+        .clips
+        .iter()
+        .find(|clip| clip.kind == ClipKind::Title)
+        .expect("caption added");
+    assert_eq!(caption.name, "Steady shot speaking");
+    assert!(
+        (caption.start - 2.5).abs() < 0.05,
+        "start {}",
+        caption.start
+    );
+    assert!((caption.end() - 4.0).abs() < 0.05, "end {}", caption.end());
+
+    // Reversed clips cannot be captioned.
+    app.timeline
+        .clip_mut(id)
+        .unwrap()
+        .remade
+        .as_mut()
+        .unwrap()
+        .reverse = true;
+    assert!(!app.clip_details(id).unwrap().can_caption);
+    assert!(app
+        .add_captions_for_clip(id, openreel_engine::TitleStyle::default())
+        .is_err());
+}

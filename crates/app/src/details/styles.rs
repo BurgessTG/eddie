@@ -133,6 +133,9 @@ fn ease_option(id: ClipId, ease: Ease, current: bool) -> El {
 
 /// The open list, hung under its field. A press outside closes it.
 pub fn overlays(ui: &Ui, cx: &Cx<Ui>, overlays: &mut Vec<El>) {
+    if !ui.show_inspector {
+        return;
+    }
     let Some(which) = ui.details.select else {
         return;
     };

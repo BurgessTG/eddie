@@ -10,7 +10,7 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 
 use super::mixer::{Mixer, Shared};
 use super::RATE;
-use crate::{AudioEngine, AUDIO_RATE};
+use crate::AUDIO_RATE;
 
 pub(super) enum Output {
     Device(#[allow(dead_code)] cpal::Stream),
@@ -40,16 +40,33 @@ pub(super) fn spawn_null(mut mixer: Mixer) -> Arc<AtomicBool> {
     stop
 }
 
+/// Hands the callback's `Mixer` back to `slot` if the stream is dropped (for
+/// example when `stream.play()` fails after the callback already ran).
+struct ReturnOnDrop {
+    mixer: Option<Mixer>,
+    slot: Arc<Mutex<Option<Mixer>>>,
+}
+
+impl Drop for ReturnOnDrop {
+    fn drop(&mut self) {
+        if let Some(mixer) = self.mixer.take() {
+            if let Ok(mut guard) = self.slot.lock() {
+                *guard = Some(mixer);
+            }
+        }
+    }
+}
+
 pub(super) fn open_device(
     mixer: Mixer,
     shared: &Arc<Shared>,
-) -> Result<(cpal::Stream, String), (Mixer, String)> {
+) -> Result<(cpal::Stream, String), (Option<Mixer>, String)> {
     if std::env::var("SDL_AUDIODRIVER").as_deref() == Ok("dummy") {
-        return Err((mixer, "dummy driver requested".to_owned()));
+        return Err((Some(mixer), "dummy driver requested".to_owned()));
     }
     let host = cpal::default_host();
     let Some(device) = host.default_output_device() else {
-        return Err((mixer, "no default output".to_owned()));
+        return Err((Some(mixer), "no default output".to_owned()));
     };
     let name = device
         .description()
@@ -64,22 +81,27 @@ pub(super) fn open_device(
             })
             .min_by_key(|range| (range.channels() as i32 - 2).abs())
             .map(|range| range.with_sample_rate(AUDIO_RATE).config()),
-        Err(error) => return Err((mixer, error.to_string())),
+        Err(error) => return Err((Some(mixer), error.to_string())),
     };
     let Some(config) = config else {
-        return Err((mixer, "no 48 kHz float output".to_owned()));
+        return Err((Some(mixer), "no 48 kHz float output".to_owned()));
     };
     let channels = config.channels as usize;
-    // The callback owns the mixer; a failed build hands it back through here.
+    // The callback owns the mixer; a failed build or play hands it back here.
     let slot = Arc::new(Mutex::new(Some(mixer)));
     let callback_slot = Arc::clone(&slot);
     let latency_shared = Arc::clone(shared);
     let error_shared = Arc::clone(shared);
-    let mut owned: Option<Mixer> = None;
+    let mut owned = ReturnOnDrop {
+        mixer: None,
+        slot: Arc::clone(&slot),
+    };
     let stream = device.build_output_stream(
         config,
         move |data: &mut [f32], info: &cpal::OutputCallbackInfo| {
-            let mixer = owned.get_or_insert_with(|| callback_slot.lock().unwrap().take().unwrap());
+            let mixer = owned
+                .mixer
+                .get_or_insert_with(|| callback_slot.lock().unwrap().take().unwrap());
             // ALSA's delay: everything queued ahead of this block, including
             // PipeWire's graph quantum. (cpal <= 0.16 read it through alsa
             // 0.9.1, whose status struct reads as zero in release builds.)
@@ -106,17 +128,13 @@ pub(super) fn open_device(
     let error = match stream {
         Ok(stream) => match stream.play() {
             Ok(()) => return Ok((stream, name)),
-            Err(error) => error.to_string(),
+            Err(error) => {
+                drop(stream);
+                error.to_string()
+            }
         },
         Err(error) => error.to_string(),
     };
     let returned = slot.lock().unwrap().take();
-    match returned {
-        Some(mixer) => Err((mixer, error)),
-        // The callback ran before failing; start over without a device.
-        None => {
-            let (_, _, mixer) = AudioEngine::parts();
-            Err((mixer, error))
-        }
-    }
+    Err((returned, error))
 }

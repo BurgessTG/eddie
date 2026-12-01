@@ -12,7 +12,9 @@
 # when it changed. Run it as a user who is not root (makepkg refuses root),
 # on Arch with base-devel, git, openssh and pacman-contrib, and an SSH key
 # the AUR knows for the package's maintainer. With AUR_BUILD=1 the eddie
-# package is built from the tag before anything is pushed. With DRY_RUN=1
+# package is built from the tag before anything is pushed. With
+# SKIP_EDDIE_GIT=1 only eddie is updated (used for patch tags branched off
+# an older release so eddie-git keeps master's PKGBUILD). With DRY_RUN=1
 # the repositories are read over HTTPS and nothing is pushed.
 set -eu
 
@@ -60,7 +62,11 @@ publish() {
 }
 
 mkdir -p "$work"
-for package in eddie eddie-git; do
+packages="eddie"
+if [ "${SKIP_EDDIE_GIT:-0}" != 1 ]; then
+    packages="$packages eddie-git"
+fi
+for package in $packages; do
     rm -rf "${work:?}/$package"
     git clone -q "$(remote "$package")" "$work/$package"
 done
@@ -80,10 +86,14 @@ cp "$root/packaging/aur/PKGBUILD" "$work/eddie/PKGBUILD"
 publish eddie "Update to $version"
 
 # eddie-git: the latest master. makepkg works out its pkgver from a clone.
-cp "$root/packaging/aur-git/PKGBUILD" "$work/eddie-git/PKGBUILD"
-(
-    cd "$work/eddie-git"
-    makepkg --nobuild --nodeps --noprepare
-    rm -rf src eddie
-)
-publish eddie-git "Update to $(sed -n 's/^pkgver=//p' "$work/eddie-git/PKGBUILD")"
+if [ "${SKIP_EDDIE_GIT:-0}" = 1 ]; then
+    echo "eddie-git: skipped (SKIP_EDDIE_GIT=1)"
+else
+    cp "$root/packaging/aur-git/PKGBUILD" "$work/eddie-git/PKGBUILD"
+    (
+        cd "$work/eddie-git"
+        makepkg --nobuild --nodeps --noprepare
+        rm -rf src eddie
+    )
+    publish eddie-git "Update to $(sed -n 's/^pkgver=//p' "$work/eddie-git/PKGBUILD")"
+fi

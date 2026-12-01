@@ -200,7 +200,9 @@ pub(super) struct Shared {
     pub(super) seek_at: AtomicU64,
     pub(super) applied_generation: AtomicU64,
     /// Timeline sample at the start and end of the last rendered block,
-    /// and when it was rendered (nanoseconds since `epoch`).
+    /// and when it was rendered (nanoseconds since `epoch`), protected by a
+    /// wait-free seqlock (`clock_seq`) against torn reads on weak memory models.
+    pub(super) clock_seq: AtomicU64,
     pub(super) block_start: AtomicU64,
     pub(super) block_end: AtomicU64,
     pub(super) block_nanos: AtomicU64,
@@ -306,6 +308,11 @@ impl Mixer {
         self.voices.retain(|voice| voice.end > position);
         // A held (silent) block must not restart interpolation: the queue
         // ahead of it still drains towards the held position.
+        let seq = shared.clock_seq.load(Ordering::Relaxed);
+        shared
+            .clock_seq
+            .store(seq.wrapping_add(1), Ordering::Relaxed);
+        std::sync::atomic::fence(Ordering::Release);
         if advance > 0 {
             shared.block_start.store(start, Ordering::Relaxed);
             shared
@@ -313,6 +320,9 @@ impl Mixer {
                 .store(shared.now_nanos(), Ordering::Relaxed);
         }
         shared.block_end.store(self.position, Ordering::Relaxed);
+        shared
+            .clock_seq
+            .store(seq.wrapping_add(2), Ordering::Release);
         shared
             .applied_generation
             .store(self.generation, Ordering::Release);

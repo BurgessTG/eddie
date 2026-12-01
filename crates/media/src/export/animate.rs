@@ -18,6 +18,19 @@ fn eased(ease: Ease, p: &str) -> String {
     }
 }
 
+/// Sum `terms` as a balanced binary tree so FFmpeg's AVExpr parser stays well
+/// below its recursion limit even with hundreds of terms.
+pub(super) fn sum(terms: &[String]) -> String {
+    match terms {
+        [] => "0".to_owned(),
+        [only] => only.clone(),
+        _ => {
+            let (left, right) = terms.split_at(terms.len() / 2);
+            format!("({}+{})", sum(left), sum(right))
+        }
+    }
+}
+
 /// `keys` (time on `var`'s clock, value, ease) as one FFmpeg expression in
 /// `var`: the first value, plus each run's change times its ease of how
 /// far through the run `var` is, clipped to 0..1. That is `key_value`'s
@@ -26,19 +39,15 @@ pub(super) fn curve(keys: &[Key], var: &str) -> String {
     let Some(first) = keys.first() else {
         return "0".to_owned();
     };
-    let mut expr = format!("{:.6}", first.value);
+    let mut terms = vec![format!("{:.6}", first.value)];
     for pair in keys.windows(2) {
         let (a, b) = (pair[0], pair[1]);
         if b.value != a.value {
             let p = format!("clip(({var}-({:.6}))/{:.6},0,1)", a.at, b.at - a.at);
-            expr.push_str(&format!(
-                "+({:.6})*{}",
-                b.value - a.value,
-                eased(a.ease, &p)
-            ));
+            terms.push(format!("({:.6})*{}", b.value - a.value, eased(a.ease, &p)));
         }
     }
-    expr
+    sum(&terms)
 }
 
 /// The `sendcmd` commands that set filter `target`'s `option` to `keys'`
@@ -256,5 +265,32 @@ mod tests {
             );
         }
         assert!(out.starts_with("0.000000-0.250000 [expr] colorchannelmixer@op1 aa 0.200000+"));
+    }
+
+    #[test]
+    fn many_keys_stay_shallow_and_match_preview() {
+        let keys: Vec<Key> = (0..150)
+            .map(|i| key(f64::from(i) * 0.1, (i % 5) as f64 * 0.25, Ease::Linear))
+            .collect();
+        let expr = curve(&keys, "t");
+        // Track max parenthesis nesting depth — must stay far below FFmpeg's 100 limit.
+        let mut depth = 0usize;
+        let mut max_depth = 0usize;
+        for b in expr.bytes() {
+            match b {
+                b'(' => {
+                    depth += 1;
+                    max_depth = max_depth.max(depth);
+                }
+                b')' => depth -= 1,
+                _ => {}
+            }
+        }
+        assert!(max_depth < 20, "nested too deeply: {max_depth}");
+        for sample in [0.0, 0.35, 7.45, 14.85, 20.0] {
+            let want = openreel_engine::key_value(&keys, sample).unwrap();
+            let got = eval(&expr, sample);
+            assert!((got - want).abs() < 1e-4, "{sample}: {got} vs {want}");
+        }
     }
 }

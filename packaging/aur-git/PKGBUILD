@@ -12,8 +12,7 @@ depends=('ffmpeg' 'gtk3' 'glib2' 'alsa-lib' 'fontconfig' 'libgcc' 'libstdc++'
          'hicolor-icon-theme')
 makedepends=('git' 'cargo' 'clang' 'cmake' 'pkgconf'
              'vulkan-headers' 'shaderc')
-optdepends=('inter-font: the interface font Eddie is designed with'
-            'libva-nvidia-driver: hardware decode on NVIDIA (Settings, off by default)'
+optdepends=('libva-nvidia-driver: hardware decode on NVIDIA (Settings, off by default)'
             'xdg-utils: Open folder after an export')
 provides=('eddie')
 conflicts=('eddie')

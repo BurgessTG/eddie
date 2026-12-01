@@ -176,6 +176,9 @@ pub fn export_timeline(
     }
     let clock = VideoClock::new(rate);
     let frame_count = clock.boundary(total);
+    if frame_count == 0 {
+        return Err("timeline is too short to export a frame".to_owned());
+    }
     let visible_title = title_frames(timeline, clock);
 
     // Keep all source-backed videos here: hidden pictures still supply audio.
@@ -239,7 +242,7 @@ pub fn export_timeline(
     // saturates them: two or four in flight took 54 s and 60 s instead of
     // 47 s, with 1.5 GB and 3.0 GB peak RSS instead of 0.9 GB.
     let cores = thread::available_parallelism().map_or(4, |n| n.get());
-    let workers = |per: usize| (cores / per).clamp(1, 3).min(batches.len());
+    let workers = |per: usize| (cores / per).clamp(1, 3).min(batches.len().max(1));
     // A GIF's picture is kept whole until it is quantized.
     let software = Encoder::X264 {
         crf: if gif { 0 } else { settings.quality.crf() },

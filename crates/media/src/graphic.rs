@@ -278,7 +278,9 @@ fn write(
         fs::create_dir_all(folder)
             .map_err(|error| format!("cannot make {}: {error}", folder.display()))?;
         let png = encode_png(&drawing.rgba()?)?;
-        let temporary = path.with_extension(format!("png.{}.tmp", std::process::id()));
+        static NEXT_TMP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let seq = NEXT_TMP.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let temporary = path.with_extension(format!("png.{}.{seq}.tmp", std::process::id()));
         fs::write(&temporary, png)
             .and_then(|()| fs::rename(&temporary, &path))
             .map_err(|error| {

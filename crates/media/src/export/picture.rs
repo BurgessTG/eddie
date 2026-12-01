@@ -186,6 +186,9 @@ pub(super) struct Picture {
     /// For a keyed picture over its blurred copy: the filters from the
     /// frames to that copy filling the canvas.
     background: Option<String>,
+    /// Keep `[bg]`'s alpha channel through `overlay` (needed when a chroma key
+    /// clears transparent regions on the blurred copy).
+    background_alpha: bool,
     spot: Spot,
 }
 
@@ -199,6 +202,7 @@ impl Picture {
             alpha,
             moving,
             background,
+            background_alpha,
             spot,
         } = self;
         let Some(background) = background else {
@@ -211,12 +215,13 @@ impl Picture {
             };
         };
         let held = hold.map(|hold| format!(",{hold}")).unwrap_or_default();
+        let format = if *background_alpha { ":format=rgb" } else { "" };
         vec![
             format!("{lead},split[pic{index}][bgin{index}]"),
             format!("[bgin{index}]{background}{held}[bg{index}]"),
             format!("[pic{index}]null{fixed}{held}{moving}[fg{index}]"),
             format!(
-                "[bg{index}][fg{index}]overlay={}{alpha}[seg{index}]",
+                "[bg{index}][fg{index}]overlay={}{format}{alpha}[seg{index}]",
                 spot.overlay(0.0)
             ),
         ]
@@ -235,7 +240,14 @@ impl Picture {
 /// The same frames, filling the canvas and blurred: scaled to an eighth
 /// first, so the blur costs little at any canvas size. They flip with the
 /// picture, as the preview's do.
-fn blurred(canvas: (u32, u32), t: &Transform, resize: &str, convert: &str, color: &str) -> String {
+fn blurred(
+    canvas: (u32, u32),
+    t: &Transform,
+    resize: &str,
+    convert: &str,
+    color: &str,
+    premultiply: bool,
+) -> String {
     let (width, height) = canvas;
     let (bw, bh) = (
         even(f64::from(width) / 8.0).max(8),
@@ -248,9 +260,14 @@ fn blurred(canvas: (u32, u32), t: &Transform, resize: &str, convert: &str, color
         (false, true) => ",vflip",
         (false, false) => "",
     };
+    let blur = if premultiply {
+        format!(",premultiply=inplace=1,boxblur={radius}:2,unpremultiply=inplace=1")
+    } else {
+        format!(",boxblur={radius}:2")
+    };
     format!(
         "scale={bw}:{bh}:force_original_aspect_ratio=increase:flags={resize},\
-         crop={bw}:{bh}{convert}{color}{flips},boxblur={radius}:2,\
+         crop={bw}:{bh}{convert}{color}{flips}{blur},\
          scale={width}:{height}:flags=bilinear,setsar=1"
     )
 }
@@ -304,6 +321,7 @@ pub(super) fn picture(
         alpha: String::new(),
         moving: String::new(),
         background: None,
+        background_alpha: false,
         spot,
     };
     if layer.transform.is_identity()
@@ -349,13 +367,15 @@ pub(super) fn picture(
     let x = (p.center[0] - out_w / 2.0).round() as i64;
     let y = (p.center[1] - out_h / 2.0).round() as i64;
     if layer.background == Background::Blur && !p.covers(canvas_f) {
+        let has_chroma = layer.chroma.is_some();
         let color = look_filters(layer, motion, &format!("g{index}bg"), mattes)?;
-        let background = blurred(canvas, t, resize, convert, &color);
+        let background = blurred(canvas, t, resize, convert, &color, has_chroma);
+        let format = if has_chroma { ":format=rgb" } else { "" };
         return Ok(still(
             format!(
                 ",split[pic{index}][bgin{index}];[bgin{index}]{background}[bg{index}];\
                  [pic{index}]{chain}[fg{index}];\
-                 [bg{index}][fg{index}]overlay={x}:{y}{alpha}"
+                 [bg{index}][fg{index}]overlay={x}:{y}{format}{alpha}"
             ),
             Spot::At(0, 0),
         ));
@@ -478,18 +498,33 @@ fn moving(
         x: centre(Property::X, t.x, canvas_f.0),
         y: centre(Property::Y, t.y, canvas_f.1),
     };
+    let static_geometry = scales.is_empty()
+        && turns.is_empty()
+        && motion.keys(Property::X).is_empty()
+        && motion.keys(Property::Y).is_empty();
+    let always_covers = static_geometry
+        && place(canvas_f, (f64::from(source.0), f64::from(source.1)), t).covers(canvas_f);
+    let background_alpha = layer.chroma.is_some();
     let background = match layer.background {
-        Background::Blur => {
+        Background::Blur if !always_covers => {
             let color = look_filters(layer, Some(motion), &format!("g{index}bg"), mattes)?;
-            Some(blurred(canvas, t, resize, convert, &color))
+            Some(blurred(
+                canvas,
+                t,
+                resize,
+                convert,
+                &color,
+                background_alpha,
+            ))
         }
-        Background::Black => None,
+        _ => None,
     };
     Ok(Picture {
         fixed,
         alpha,
         moving,
         background,
+        background_alpha,
         spot,
     })
 }

@@ -61,6 +61,20 @@ impl History {
         self.revision += 1;
     }
 
+    /// Whether any committed, undo, or redo timeline references `source`
+    /// (`latest` is excluded because it is the unsettled gesture being finalized).
+    pub fn uses_source(&self, source: &str) -> bool {
+        let has = |timeline: &Timeline| {
+            timeline
+                .clips
+                .iter()
+                .any(|clip| clip.source.as_deref() == Some(source))
+        };
+        has(&self.committed.timeline)
+            || self.undo.iter().any(|state| has(&state.timeline))
+            || self.redo.iter().any(|state| has(&state.timeline))
+    }
+
     /// Changes whenever the settled timeline does, so a listener can tell
     /// without comparing timelines.
     pub fn revision(&self) -> u64 {

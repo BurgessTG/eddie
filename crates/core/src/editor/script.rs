@@ -24,9 +24,12 @@ pub struct EditSnapshot {
     selected: Option<ClipId>,
     playhead: f64,
     playing: bool,
+    shuttle: f64,
     magnet: bool,
     zoom: f32,
     mute_music_beds: bool,
+    curator_open: bool,
+    status: String,
 }
 
 impl Editor {
@@ -132,9 +135,12 @@ impl Editor {
             selected: self.selected,
             playhead: self.playhead,
             playing: self.playing,
+            shuttle: self.shuttle,
             magnet: self.viewport.magnet,
             zoom: self.viewport.px_per_sec,
             mute_music_beds: self.mute_music_beds,
+            curator_open: self.curator.open,
+            status: self.status.clone(),
         }
     }
 
@@ -153,9 +159,12 @@ impl Editor {
         self.selected = before.selected;
         self.playhead = before.playhead;
         self.playing = before.playing;
+        self.shuttle = before.shuttle;
         self.viewport.magnet = before.magnet;
         self.viewport.px_per_sec = before.zoom;
         self.mute_music_beds = before.mute_music_beds;
+        self.curator.open = before.curator_open;
+        self.status = before.status;
         self.settings.format = self.timeline.format;
         if disturbed && !self.rehearsing {
             self.stop_sources();

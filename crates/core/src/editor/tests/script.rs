@@ -1389,3 +1389,21 @@ fn title_keys_move_grow_and_fade_its_text() {
     clip.keyframes.set(Property::Rotation, 1.0, 10.0);
     assert!(!clip.keys_fit(), "a title does not turn");
 }
+
+#[test]
+fn trim_clip_can_shift_window_past_old_end() {
+    let mut app = Editor::headless();
+    app.assets.push(asset("wide.mp4", 20.0, true));
+    run(&mut app, "addAssetRange('wide.mp4', 0, 0, 3)").unwrap();
+    let id = app.timeline.clips[0].id;
+    // Both edges move beyond the clip's old end (3 s -> [5 s, 8 s]).
+    run(&mut app, &format!("trimClip({id}, 5, 8)")).unwrap();
+    let clip = app.timeline.clip(id).unwrap();
+    assert!((clip.start - 5.0).abs() < 1e-6, "start={}", clip.start);
+    assert!((clip.duration - 3.0).abs() < 1e-6, "dur={}", clip.duration);
+    assert!(
+        (clip.source_in - 5.0).abs() < 1e-6,
+        "source_in={}",
+        clip.source_in
+    );
+}

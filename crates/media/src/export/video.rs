@@ -221,17 +221,37 @@ pub(super) fn plan_video<'a>(
             }
             seen.push(layer);
         }
-        // A transition needs both its pictures in one batch: end before it,
-        // or after it when it starts the batch (a fifth input then, rarely).
-        if let Some(plan) = transitions
-            .iter()
-            .find(|plan| plan.first < end && end < plan.end_frame)
-        {
-            end = if plan.first > start {
-                plan.first
-            } else {
-                plan.end_frame
+        // A transition needs both its pictures in one batch. First pull `end`
+        // back before any transition it cuts (re-checking staggered lanes); if
+        // a chain reaches `start`, push `end` past the whole chain instead.
+        let mut shrunk = end;
+        let can_shrink = loop {
+            let Some(plan) = transitions
+                .iter()
+                .find(|plan| plan.first < shrunk && shrunk < plan.end_frame)
+            else {
+                break true;
             };
+            if plan.first <= start {
+                break false;
+            }
+            shrunk = plan.first;
+        };
+        if can_shrink {
+            end = shrunk;
+        } else {
+            while let Some(next_end) = transitions
+                .iter()
+                .filter(|plan| plan.first < end && end < plan.end_frame)
+                .map(|plan| plan.end_frame)
+                .max()
+            {
+                let next = next_end.min(frame_count);
+                if next <= end {
+                    break;
+                }
+                end = next;
+            }
         }
         let mut inputs = Vec::new();
         for &(a, b, layer) in &spans {
@@ -422,7 +442,7 @@ pub(super) fn batch_command(
                     String::new()
                 } else {
                     format!(
-                        "setpts=PTS-({}),fps={rate}:round=up:start_time=0,trim=end_frame=1,",
+                        "setpts=PTS-({}),tpad=stop_mode=clone:stop=-1,fps={rate}:round=up:start_time=0,trim=end_frame=1,",
                         layer.source_offset - seek * tick_rate
                     )
                 };

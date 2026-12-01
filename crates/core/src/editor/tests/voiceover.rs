@@ -187,4 +187,29 @@ fn recording_needs_a_project_to_keep_takes_beside() {
         "Save the project first: takes are kept beside it."
     );
     assert!(!editor.voiceover_busy());
+
+    // An untitled live window also requires saving before recording.
+    let dir = Folder::new("untitled");
+    let untitled = dir.0.join("Untitled.eddie");
+    std::fs::write(&untitled, "{}").unwrap();
+    editor.project_path = Some(untitled.clone());
+    editor.untitled = Some(untitled);
+    editor.perform(Action::RecordVoiceover);
+    assert_eq!(
+        editor.status,
+        "Save the project first: takes are kept beside it."
+    );
+    assert!(!editor.voiceover_busy());
+    assert!(!dir.0.join("Untitled voiceovers").exists());
+
+    // Clearing the project mid-countdown resets to Idle rather than spinning.
+    let (mut saved, mut now) = project(&dir.0);
+    saved.perform(Action::RecordVoiceover);
+    assert!(saved.voiceover_busy());
+    saved.new_project();
+    run(&mut saved, &mut now, COUNTDOWN + 0.2);
+    assert!(
+        !saved.voiceover_busy(),
+        "countdown must abort cleanly when project_path is cleared"
+    );
 }

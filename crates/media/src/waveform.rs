@@ -63,9 +63,14 @@ pub fn waveform_peaks(path: &str, duration: f64, peaks_per_sec: u32) -> MediaRes
     let mut buffer = [0_u8; 64 * 1024];
     let mut carry: Option<u8> = None;
     loop {
-        let read = stdout
-            .read(&mut buffer)
-            .map_err(|e| format!("read ffmpeg stdout: {e}"))?;
+        let read = match stdout.read(&mut buffer) {
+            Ok(read) => read,
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("read ffmpeg stdout: {e}"));
+            }
+        };
         if read == 0 {
             break;
         }

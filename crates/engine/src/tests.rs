@@ -1536,3 +1536,43 @@ fn blend_modes_follow_the_w3c_formulas_with_the_lanes_under_deciding_overlay() {
     );
     assert_eq!(BlendMode::from_name("glow"), None);
 }
+
+#[test]
+fn nan_and_invalid_text_are_rejected_without_panicking() {
+    let keys = vec![
+        Key {
+            at: 0.0,
+            value: 1.0,
+            ease: Ease::Linear,
+        },
+        Key {
+            at: 2.0,
+            value: 3.0,
+            ease: Ease::Linear,
+        },
+    ];
+    assert_eq!(key_value(&keys, f64::NAN), Some(1.0));
+    assert_eq!(key_value(&keys, f64::INFINITY), Some(3.0));
+    assert_eq!(key_value(&keys, f64::NEG_INFINITY), Some(1.0));
+
+    let mut tl = Timeline::new(30.0);
+    let m = tl.add_marker(f64::NAN, "bad", MarkerColor::Blue);
+    assert!(tl.markers_in_range());
+    assert_eq!(tl.marker(m).unwrap().time, 0.0);
+    assert!(tl.move_marker(m, f64::INFINITY));
+    assert!(tl.markers_in_range());
+
+    let title = tl.add_clip("Hi", ClipKind::Title, 0, 0.0, 2.0, 0.0);
+    assert!(tl.in_supported_range());
+    tl.clip_mut(title).unwrap().text.size = f64::NAN;
+    assert!(!tl.in_supported_range());
+    tl.clip_mut(title).unwrap().text.size = 1.0;
+    tl.clip_mut(title).unwrap().opacity = f32::NAN;
+    assert!(!tl.in_supported_range());
+    tl.clip_mut(title).unwrap().opacity = 1.0;
+    tl.clip_mut(title).unwrap().fade_in = -0.5;
+    assert!(!tl.in_supported_range());
+    tl.clip_mut(title).unwrap().fade_in = 0.0;
+    tl.clip_mut(title).unwrap().words = vec![f64::NAN];
+    assert!(!tl.in_supported_range());
+}

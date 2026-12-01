@@ -29,7 +29,10 @@ body:
     id: system
     attributes:
       label: System
-      description: Distribution, Wayland or X11, GPU and driver, and `ffmpeg -version` (first line).
+      description: >-
+        macOS version and chip (e.g. macOS 15, M1), or Linux distribution,
+        Wayland or X11, GPU and driver, and `ffmpeg -version` (first line) if
+        built from source.
     validations:
       required: true
   - type: textarea

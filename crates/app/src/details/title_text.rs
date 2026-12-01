@@ -436,6 +436,7 @@ fn buttons(id: ClipId, clip: &Clip, card_inner: f32) -> El {
             true,
         )
         .on_press(move |ui: &mut Ui| {
+            ui.details.discard_focus();
             if let Some(clip) = ui.editor.timeline.clip_mut(id) {
                 for property in [Property::X, Property::Y, Property::Scale] {
                     clip.keyframes.clear(property);

@@ -241,6 +241,7 @@ impl Editor {
         let project = self
             .project_path
             .as_ref()
+            .filter(|_| !self.is_untitled())
             .ok_or("Save the project first: takes are kept beside it.")?;
         let stem = project
             .file_stem()
@@ -309,6 +310,9 @@ impl Editor {
                 .find(|path| !path.exists())
                 .expect("a free name"),
             Err(error) => {
+                if let Some(voiceover) = &mut self.voiceover {
+                    voiceover.phase = Phase::Idle;
+                }
                 self.status = error;
                 return;
             }

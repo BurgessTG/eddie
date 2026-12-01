@@ -93,8 +93,8 @@
 			</dict>
 		</dict>
 	</array>
-	<!-- macOS has no type of its own for Matroska, so .mkv would not be
-	     offered to Eddie without this. -->
+	<!-- macOS has no built-in types for Matroska, WebM or Ogg, so those files
+	     would not be offered to Eddie without these declarations. -->
 	<key>UTImportedTypeDeclarations</key>
 	<array>
 		<dict>
@@ -111,6 +111,40 @@
 				<key>public.filename-extension</key>
 				<array>
 					<string>mkv</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>org.webmproject.webm</string>
+			<key>UTTypeDescription</key>
+			<string>WebM video</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.movie</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>webm</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>org.xiph.ogg</string>
+			<key>UTTypeDescription</key>
+			<string>Ogg audio</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.audio</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>ogg</string>
 				</array>
 			</dict>
 		</dict>

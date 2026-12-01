@@ -78,6 +78,24 @@ impl Default for Remakes {
     }
 }
 
+impl Remakes {
+    /// Cancel every in-flight remake worker and drop pending requests.
+    pub(crate) fn cancel_all(&mut self) {
+        for (_, running) in self.running.drain() {
+            running.cancel.store(true, Ordering::Relaxed);
+        }
+        self.waiting.clear();
+        self.wanted.clear();
+        self.failed.clear();
+    }
+}
+
+impl Drop for Remakes {
+    fn drop(&mut self) {
+        self.cancel_all();
+    }
+}
+
 fn file_name(path: &str) -> String {
     Path::new(path)
         .file_name()
@@ -184,7 +202,11 @@ impl Editor {
             return Ok(None);
         }
         if !matches!(clip.kind, ClipKind::Video | ClipKind::Audio) {
-            return Err("only video and audio clips play backwards".to_owned());
+            return Err(if stabilize.is_some() && !reverse {
+                "only video clips can be stabilized".to_owned()
+            } else {
+                "only video and audio clips play backwards".to_owned()
+            });
         }
         if clip.still() || clip.graphic.is_some() {
             return Err("a photo, freeze frame, shape or sticker plays no footage".to_owned());

@@ -577,9 +577,10 @@ lane that is not a whole number, a negative time, a length of 0 or less.
 **Clip IDs**
 
 - Never compute or guess a clip ID. `addAsset`, `addAssetRange`,
-  `addTitle`, `split`, `splitClip`, `duplicateClip` and `freezeFrame`
-  return a handle for the clip they create (for a split, the right-hand
-  piece). Pass that handle to later calls in the same script.
+  `addTitle`, `addShape`, `addSticker`, `split`, `splitClip`,
+  `duplicateClip` and `freezeFrame` return a handle for the clip they
+  create (for a split, the right-hand piece). Pass that handle to later
+  calls in the same script.
 - Handles from an earlier run are invalid. Read the new IDs from `run`'s
   `handles`.
 

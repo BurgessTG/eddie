@@ -69,10 +69,24 @@ impl Editor {
         if target.kind == ClipKind::Title {
             return Err(format!("clip {id} is already a title"));
         }
-        let source = target
-            .source
-            .as_deref()
-            .ok_or_else(|| format!("clip {id} has no transcript source"))?;
+        if target.remade.as_ref().is_some_and(|remade| remade.reverse) {
+            return Err(format!("clip {id} plays backwards and cannot be captioned"));
+        }
+        let (source, offset, source_start, source_end) = match &target.remade {
+            Some(remade) => {
+                let (from, to) = remade.original_range(&target);
+                (remade.original.as_str(), remade.start, from, to)
+            }
+            None => (
+                target
+                    .source
+                    .as_deref()
+                    .ok_or_else(|| format!("clip {id} has no transcript source"))?,
+                0.0,
+                target.source_in,
+                target.source_end(),
+            ),
+        };
         let asset = self
             .asset(source)
             .ok_or_else(|| format!("clip {id} source is not in the media bin"))?;
@@ -80,8 +94,7 @@ impl Editor {
             return Err(format!("clip {id} has no transcript to caption"));
         }
         let transcript = asset.sweep.transcript.clone();
-        let source_start = target.source_in;
-        let source_end = target.source_end();
+        let time_at = |orig_t: f64| target.time_at(orig_t - offset);
         let frame = 1.0 / self.timeline.fps;
         let mut pass = CaptionPass::default();
         let mut last_added: Option<ClipId> = None;
@@ -99,8 +112,8 @@ impl Editor {
                     pass.outside += 1;
                     continue;
                 }
-                let start = self.timeline.snap(target.time_at(clipped_start));
-                let mut end = self.timeline.snap(target.time_at(clipped_end));
+                let start = self.timeline.snap(time_at(clipped_start));
+                let mut end = self.timeline.snap(time_at(clipped_end));
                 if end - start < frame {
                     end = (start + frame).min(target.end());
                 }
@@ -135,7 +148,7 @@ impl Editor {
                     clip.words = chunk
                         .words
                         .iter()
-                        .map(|&word| (target.time_at(word) - start).clamp(0.0, duration))
+                        .map(|&word| (time_at(word) - start).clamp(0.0, duration))
                         .collect();
                 }
                 last_added = Some(caption);

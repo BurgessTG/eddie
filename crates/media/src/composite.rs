@@ -108,18 +108,20 @@ impl Canvas {
             ..*layer
         };
         if layer.blur && !layer.placement.covers(self.canvas) {
-            // The picture over its blurred copy is one opaque picture that
-            // fills the frame, as export lays it out.
+            // The picture over its blurred copy is one full-canvas picture,
+            // built unshifted and then slid onto the canvas so Slide*
+            // transitions leave the outgoing clip uncovered where it has left.
             let mut own = self.background(layer);
             own.sample(
                 &Layer {
                     blend: BlendMode::Normal,
                     window: None,
-                    ..moved
+                    shift: [0.0, 0.0],
+                    ..*layer
                 },
                 1.0,
             );
-            self.lay(&own, layer.window, gain, layer.blend);
+            self.lay_shifted(&own, layer.shift, layer.window, gain, layer.blend);
         } else {
             self.sample(&moved, gain);
         }
@@ -140,7 +142,7 @@ impl Canvas {
         }
     }
 
-    /// `layer`'s picture filling the frame, blurred.
+    /// `layer`'s picture filling the frame unshifted, blurred.
     fn background(&self, layer: &Layer) -> Canvas {
         let (sw, sh) = layer.source;
         let k = (self.canvas.0 / sw).max(self.canvas.1 / sh);
@@ -148,16 +150,14 @@ impl Canvas {
             placement: Placement {
                 crop: [0.0, 0.0, sw, sh],
                 size: [sw * k, sh * k],
-                center: [
-                    self.canvas.0 / 2.0 + layer.shift[0],
-                    self.canvas.1 / 2.0 + layer.shift[1],
-                ],
+                center: [self.canvas.0 / 2.0, self.canvas.1 / 2.0],
                 rotation: 0.0,
                 ..layer.placement
             },
             blend: BlendMode::Normal,
             mask: None,
             window: None,
+            shift: [0.0, 0.0],
             ..*layer
         };
         let mut background = Canvas::new(self.width, self.height, self.canvas);
@@ -186,13 +186,37 @@ impl Canvas {
     /// `over` (the same size) over this inside `window`, mixed by `blend`
     /// and laid on by `alpha`.
     fn lay(&mut self, over: &Canvas, window: Option<[f64; 4]>, alpha: f32, blend: BlendMode) {
+        self.lay_shifted(over, [0.0, 0.0], window, alpha, blend);
+    }
+
+    /// `over` shifted by `shift` (canvas pixels) over this inside `window`.
+    fn lay_shifted(
+        &mut self,
+        over: &Canvas,
+        shift: [f64; 2],
+        window: Option<[f64; 4]>,
+        alpha: f32,
+        blend: BlendMode,
+    ) {
         let table = (!blend.is_normal()).then(|| blend.table());
         let alpha = fraction(alpha);
+        let (kx, ky) = self.scale();
+        let dx = (shift[0] / kx).round() as isize;
+        let dy = (shift[1] / ky).round() as isize;
         let (rows, columns) = self.inside(window);
-        let width = self.width;
+        let (width, height) = (self.width, self.height);
         self.rows(rows, |row, line| {
+            let src_row = row as isize - dy;
+            if src_row < 0 || src_row >= height as isize {
+                return;
+            }
+            let src_row = src_row as usize;
             for col in columns.clone() {
-                let src = &over.rgba[(row * width + col) * 4..][..3];
+                let src_col = col as isize - dx;
+                if src_col < 0 || src_col >= width as isize {
+                    continue;
+                }
+                let src = &over.rgba[(src_row * width + src_col as usize) * 4..][..3];
                 let pixel = &mut line[col * 4..][..3];
                 for channel in 0..3 {
                     let under = pixel[channel];
@@ -457,6 +481,9 @@ fn blur_lines(
     (lines, stride): (usize, usize),
     radius: usize,
 ) {
+    if len == 0 || lines == 0 {
+        return;
+    }
     let mut line = vec![[0.0_f32; 3]; len];
     for index in 0..lines {
         let base = index * stride;

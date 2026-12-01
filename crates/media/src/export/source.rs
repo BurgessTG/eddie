@@ -113,13 +113,14 @@ pub(crate) fn standard_picture(path: &str) -> String {
 /// only the matrix and range change, as before.
 fn colorspace_filter(stream: &ffmpeg_next::format::stream::Stream) -> Option<String> {
     use ffmpeg_next::ffi::{AVColorRange, AVColorSpace, AVPixelFormat};
-    // SAFETY: the parameters belong to the open input and outlive this read.
+    let parameters = stream.parameters();
+    // SAFETY: `parameters` lives for this read.
     let (space, range, format) = unsafe {
-        let parameters = stream.parameters().as_ptr();
+        let raw = parameters.as_ptr();
         (
-            crate::decode::raw_enum(std::ptr::addr_of!((*parameters).color_space)),
-            crate::decode::raw_enum(std::ptr::addr_of!((*parameters).color_range)),
-            (*parameters).format,
+            crate::decode::raw_enum(std::ptr::addr_of!((*raw).color_space)),
+            crate::decode::raw_enum(std::ptr::addr_of!((*raw).color_range)),
+            (*raw).format,
         )
     };
     // Compare raw values: a pixel format newer than these bindings, or a

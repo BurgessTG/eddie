@@ -387,6 +387,9 @@ fn transcribe(app: &mut Editor, params: &Value) -> Result<Reply, String> {
     let mut targets = Vec::new();
     for name in &wanted {
         let asset = app.asset_named(name)?;
+        if asset.state != AssetState::Ready {
+            return Err(format!("{} is still importing", asset.info.name));
+        }
         targets.push(asset.info.clone());
     }
     if wanted.is_empty() {
@@ -445,6 +448,9 @@ fn curate(app: &mut Editor, params: &Value) -> Result<Reply, String> {
     let mut targets = Vec::new();
     for name in &wanted {
         let asset = app.asset_named(name)?;
+        if asset.state != AssetState::Ready {
+            return Err(format!("{} is still importing", asset.info.name));
+        }
         if asset.info.photo {
             return Err(format!(
                 "{} is a photo: it has no shots or speech to curate",

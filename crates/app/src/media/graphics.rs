@@ -31,13 +31,17 @@ pub(crate) fn plain(kind: ShapeKind) -> Graphic {
     Graphic::Shape(Shape::new(kind))
 }
 
-/// `graphic` drawn `long` pixels on its long side, drawn once and kept.
+/// `graphic` drawn `long` pixels on its long side, drawn once per bucket size.
 pub(crate) fn pixels(graphic: &Graphic, long: u32) -> Option<Pixels> {
     thread_local! {
-        static DRAWN: RefCell<HashMap<(String, u32), Pixels>> = RefCell::new(HashMap::new());
+        static DRAWN: RefCell<(u32, HashMap<String, Pixels>)> = RefCell::new((0, HashMap::new()));
     }
-    let key = (format!("{graphic:?}"), long);
-    DRAWN.with_borrow_mut(|drawn| {
+    let key = format!("{graphic:?}");
+    DRAWN.with_borrow_mut(|(cached_long, drawn)| {
+        if *cached_long != long {
+            drawn.clear();
+            *cached_long = long;
+        }
         if let Some(pixels) = drawn.get(&key) {
             return Some(pixels.clone());
         }

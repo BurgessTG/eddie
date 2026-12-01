@@ -48,6 +48,7 @@ pub(super) fn reverse(
         start,
         picture,
         frames: picture.frames(start, end),
+        cancel,
     };
     let (encoder, input, errors) = encoder(picture, sound.as_deref(), partial)?;
     let chunk = (CHUNK_BYTES / picture.frame_bytes())
@@ -72,6 +73,7 @@ struct Chunks<'a> {
     start: f64,
     picture: Picture,
     frames: usize,
+    cancel: &'a AtomicBool,
 }
 
 impl Chunks<'_> {
@@ -109,6 +111,12 @@ impl Chunks<'_> {
         let mut pictures = Vec::with_capacity(count);
         let mut read = Ok(());
         for _ in 0..count {
+            if self.cancel.load(Ordering::Relaxed) {
+                let _ = decoder.kill();
+                let _ = decoder.wait();
+                let _ = errors.join();
+                return Err("cancelled".to_owned());
+            }
             let mut buffer = spare
                 .try_recv()
                 .unwrap_or_else(|_| vec![0; self.picture.frame_bytes()]);

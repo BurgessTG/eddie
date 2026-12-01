@@ -1,5 +1,48 @@
 # Changelog
 
+## 0.3.2 (not released yet)
+
+### Fixed
+
+- Export: staggered transitions across video lanes near batch boundaries no
+  longer drop frames or fail to connect; timelines with 100+ keyframes or
+  ducking ranges stay inside FFmpeg's expression depth limit; multi-clip
+  audio mixes keep stereo when the earliest clip is mono; freeze frames at
+  the end of a source hold their frame instead of going blank; blurred
+  backgrounds behind chroma-keyed clips keep transparency; and timelines too
+  short to render a single frame report an error cleanly instead of
+  panicking.
+- Preview and media: transparent indexed PNGs and GIFs keep their alpha in
+  preview and contact sheets; `Slide` transitions with blurred backgrounds
+  no longer black out the outgoing clip; HEIF tile grids check missing
+  extradata and stream bounds; stabilizing to a relative output path finds
+  its motion file; audio playback recovers cleanly if output startup fails;
+  contact-sheet encoding cannot deadlock on FFmpeg stderr; and paused stills
+  refresh when a clip's underlying source changes.
+- Editor and CLI: `eddie new <name>` without `.eddie` no longer overwrites
+  an existing `<name>.eddie`; `eddie export` waits for pending noise
+  profiles; captions work on stabilized and reversed clips; voiceover refuses
+  untitled projects cleanly; undo during a shape slider drag preserves
+  redo-referenced drafts; silence tightening checks blocked lanes; forward
+  `trimClip` moves past the old end cleanly; and switching projects stops
+  in-flight remakes, loudness scans, and voiceover cleanly.
+- Window: dragging pictures or titles on the monitor coalesces into one undo
+  step; disabled gallery, media-menu, and keyframe controls ignore clicks;
+  hiding the media bin clears search focus so shortcuts keep working;
+  Details reset and Mask/Chroma disable actions discard field focus so blur
+  commits do not revert them; Mask Rotation steps by whole degrees; filter
+  tiles follow colour keyframes; Esc cancels chroma eyedropper and Settings
+  format picker before closing modals; and the timeline zoom tooltip matches
+  the platform modifier key.
+- Updates and packaging: macOS updater verifies bundle identifier, version,
+  and codesign exit status, preserves the previous app if rollback fails,
+  caps downloads, validates HTTPS and release-note URLs, defers auto-restart
+  while dialogs, drags, proxies, or live agent jobs are active, and recovers
+  if the installer worker exits unexpectedly. Rolling preview uploads replace
+  assets before updating `update.json` without a 404 window, patch release
+  tags no longer overwrite AUR `eddie-git`, and `.desktop` / `Info.plist`
+  list all supported media formats.
+
 ## 0.3.1 (2026-11-24)
 
 - On macOS, a newer Eddie appears as a shimmering **Update & Restart** button

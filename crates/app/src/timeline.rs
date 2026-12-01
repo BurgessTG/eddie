@@ -30,9 +30,15 @@ const DRAG_START: f32 = 6.0;
 /// How often the lanes scroll under a pointer held at their edge: once a
 /// 60 Hz frame, which sets the scroll speed.
 const AUTOSCROLL_EVERY: Duration = Duration::from_millis(16);
-const HELP: &str = "Click to move the playhead. Drag clips to move, drag edges to trim. \
-                    Right-click a clip for copy, paste and more. Ctrl+scroll zooms. \
-                    F1 lists shortcuts.";
+
+fn help() -> String {
+    format!(
+        "Click to move the playhead. Drag clips to move, drag edges to trim. \
+         Right-click a clip for copy, paste and more. {}+scroll zooms. \
+         F1 lists shortcuts.",
+        eddie_core::shortcuts::COMMAND,
+    )
+}
 
 /// The pointer over the lanes, kept between frames.
 #[derive(Default)]
@@ -361,7 +367,7 @@ fn view(ui: &Ui) -> El {
         // No tooltip over a clip while it is dragged.
         input = input.help(match flag {
             Some(id) => markers::help(ui, id),
-            None => HELP.to_owned(),
+            None => help(),
         });
     }
     view.child(content).child(input)

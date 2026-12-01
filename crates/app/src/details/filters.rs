@@ -78,7 +78,7 @@ pub(super) fn sync(ui: &mut Ui) {
         .timeline
         .clip(id)
         .filter(|clip| clip.kind == openreel_engine::ClipKind::Video && clip.source.is_some())
-        .map(|clip| clip.color)
+        .map(|clip| clip.color_at(editor.playhead))
     else {
         return;
     };

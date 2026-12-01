@@ -330,7 +330,14 @@ impl Editor {
             }
         }
         if finished {
-            self.assets.retain(|a| a.state != AssetState::Probing);
+            // Keep placeholders that belong to queued batches about to start.
+            let queued = &self.import_queue;
+            self.assets.retain(|a| {
+                a.state != AssetState::Probing
+                    || queued
+                        .iter()
+                        .any(|path| path.to_string_lossy() == a.info.path)
+            });
             self.import_rx = None;
             // Imports overwrite the open message; keep the missing count seen.
             if !self.missing_media.is_empty() {

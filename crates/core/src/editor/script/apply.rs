@@ -134,18 +134,38 @@ impl Editor {
                 }
                 // A request takes the nearest frame; the model then rounds
                 // one way only where a bound (the media's end) is off the grid.
-                if let Some(left) = left {
-                    self.timeline.trim_left(clip, self.timeline.snap(left));
-                }
-                if let Some(right) = right {
-                    let mut end = self.timeline.snap(right);
-                    if let Some(c) = self.timeline.clip(clip) {
+                // When shifting both edges past the current end, extend right
+                // first so trim_left isn't clamped to the old end.
+                let extend_right_first = left.is_some()
+                    && right.is_some_and(|r| {
+                        self.timeline
+                            .clip(clip)
+                            .is_some_and(|c| self.timeline.snap(r) > c.end())
+                    });
+                let trim_right = |editor: &mut Self, right: f64| {
+                    let mut end = editor.timeline.snap(right);
+                    if let Some(c) = editor.timeline.clip(clip) {
                         let source = c.source.as_ref().filter(|_| !c.still());
-                        if let Some(asset) = source.and_then(|s| self.asset(s)) {
+                        if let Some(asset) = source.and_then(|s| editor.asset(s)) {
                             end = end.min(c.time_at(asset.info.duration).max(c.start));
                         }
                     }
-                    self.timeline.trim_right(clip, end);
+                    editor.timeline.trim_right(clip, end);
+                };
+                if extend_right_first {
+                    if let Some(right) = right {
+                        trim_right(self, right);
+                    }
+                    if let Some(left) = left {
+                        self.timeline.trim_left(clip, self.timeline.snap(left));
+                    }
+                } else {
+                    if let Some(left) = left {
+                        self.timeline.trim_left(clip, self.timeline.snap(left));
+                    }
+                    if let Some(right) = right {
+                        trim_right(self, right);
+                    }
                 }
             }
             ScriptCommand::RenameClip { clip, name } => {

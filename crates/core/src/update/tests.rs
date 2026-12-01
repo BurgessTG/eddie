@@ -180,3 +180,46 @@ fn a_download_is_kept_only_when_it_is_the_published_file() {
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn unsafe_urls_and_out_of_range_sizes_are_refused() {
+    assert!(safe_url("https://github.com/BurgessTG/eddie/releases"));
+    assert!(safe_url("HTTPS://github.com/BurgessTG/eddie/releases"));
+    assert!(safe_url("http://127.0.0.1:8080/update.json"));
+    assert!(safe_url("http://localhost:8080/notes"));
+    assert!(safe_url("http://[::1]:8080/notes"));
+    for bad in [
+        "http://example.com/Eddie.zip",
+        "file:///etc/passwd",
+        "javascript:alert(1)",
+        "/usr/bin/id",
+        "",
+    ] {
+        assert!(!safe_url(bad), "{bad:?} must be refused");
+    }
+
+    let dir = std::env::temp_dir().join(format!("eddie-update-guard-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let to = dir.join("Eddie.zip");
+    for file in [
+        Download {
+            url: "http://example.invalid/Eddie.zip".to_owned(),
+            sha256: "0".repeat(64),
+            size: 16,
+        },
+        Download {
+            url: "https://example.invalid/Eddie.zip".to_owned(),
+            sha256: "0".repeat(64),
+            size: 0,
+        },
+        Download {
+            url: "https://example.invalid/Eddie.zip".to_owned(),
+            sha256: "0".repeat(64),
+            size: MAX_DOWNLOAD_BYTES + 1,
+        },
+    ] {
+        assert!(download(&file, &to).is_err(), "{file:?}");
+        assert!(!to.exists());
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}

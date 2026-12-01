@@ -239,7 +239,7 @@ impl Editor {
                 clip.end()
             ));
         }
-        if seconds.is_nan() || seconds <= 0.0 {
+        if !seconds.is_finite() || seconds <= 0.0 {
             return Err(format!("a hold lasts more than 0 s, not {seconds}"));
         }
         self.timeline

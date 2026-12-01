@@ -202,7 +202,8 @@ impl Editor {
                 .timeline
                 .clips
                 .iter()
-                .any(|clip| clip.source.as_deref() == Some(&draft));
+                .any(|clip| clip.source.as_deref() == Some(&draft))
+                || self.history.uses_source(&draft);
             if !shown {
                 let _ = std::fs::remove_file(&draft);
                 self.made.retain(|asset| asset.info.path != draft);

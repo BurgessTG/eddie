@@ -41,6 +41,10 @@ impl Connection {
 }
 
 impl Editor {
+    pub fn server_busy(&self) -> bool {
+        false
+    }
+
     pub(crate) fn serve_requests(&mut self) {}
 
     pub fn serve(&mut self) -> Result<PathBuf, String> {

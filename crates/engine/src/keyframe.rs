@@ -221,7 +221,7 @@ pub fn widen(value: f32) -> f64 {
 /// last's after it. `None` without keys.
 pub fn key_value(keys: &[Key], at: f64) -> Option<f64> {
     let first = keys.first()?;
-    if at <= first.at {
+    if at.is_nan() || at <= first.at {
         return Some(first.value);
     }
     let next = keys.partition_point(|key| key.at <= at);

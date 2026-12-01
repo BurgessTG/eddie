@@ -19,6 +19,10 @@ use crate::{
     timeline, updates, voiceover,
 };
 
+mod platform;
+pub use platform::headless_run;
+use platform::{asks_for_attention_only, read_rss_mb};
+
 /// One filmstrip still of a bin asset: its source time and picture.
 pub struct Thumb {
     pub time: f64,
@@ -229,8 +233,9 @@ impl Ui {
         self.take_thumbnails();
         self.poll_file_dialog();
         timeline::sync(self);
-        // A held slider is one edit, as a held clip is.
-        self.pointer_held |= self.details.slider_held;
+        // Any held drag or slider stays one undo step until released.
+        self.pointer_held |=
+            self.details.slider_held || self.monitor_drag.is_some() || self.title_drag.is_some();
         self.editor.sync_playback();
         // A frame shown this pump with the last clip's look is redrawn.
         let (timeline, playhead) = (&self.editor.timeline, self.editor.playhead);
@@ -255,7 +260,10 @@ impl Ui {
     /// A text field has the keyboard, so plain keys are text.
     pub fn typing(&self) -> bool {
         (self.jump_open && self.jump.focused)
-            || self.search.focused
+            || (self.show_media
+                && !self.bin_graphics
+                && !self.editor.assets.is_empty()
+                && self.search.focused)
             || self.details.typing()
             || self.gallery.typing()
             || self.settings.typing()
@@ -273,6 +281,7 @@ impl Ui {
         self.editor.importing()
             || self.editor.exporting()
             || self.editor.curating()
+            || self.editor.remaking()
             || (self.editor.curator.open && self.gallery.busy())
             || self.updates.busy()
     }
@@ -395,6 +404,7 @@ impl Ui {
                 self.jump_open = false;
                 self.jump.focused = false;
             }
+            Action::Deselect if self.key_pick.is_some() => self.key_pick = None,
             Action::Deselect if self.menu.is_some() => self.menu = None,
             Action::Deselect if self.details.select.is_some() => self.details.select = None,
             Action::Deselect if self.gallery.popup.is_some() => self.gallery.popup = None,
@@ -402,6 +412,9 @@ impl Ui {
             Action::Deselect if self.clip_menu.is_some() => self.clip_menu = None,
             Action::Deselect if self.settings.providers_open => {
                 self.settings.providers_open = false;
+            }
+            Action::Deselect if self.settings.formats_open => {
+                self.settings.formats_open = false;
             }
             Action::Deselect if self.settings.models.is_some() => self.settings.models = None,
             Action::Deselect if self.show_shortcuts => self.show_shortcuts = false,
@@ -419,9 +432,13 @@ impl Ui {
         self.quit = true;
     }
 
-    /// Whether Eddie may leave now. With unsaved edits it stays and shows
-    /// "Save changes?", whose answer leaves.
+    /// Whether Eddie may leave now. With an update installing it stays open
+    /// so the installer finishes cleanly; with unsaved edits it asks first.
     fn may_leave(&mut self) -> bool {
+        if self.updates.busy() {
+            self.editor.status = "Wait for the update to finish installing.".to_owned();
+            return false;
+        }
         if self.quit || !self.editor.has_unsaved_changes() {
             return true;
         }
@@ -430,36 +447,15 @@ impl Ui {
     }
 }
 
-/// Rune is rendering to a file or a script, not opening a window.
-pub fn headless_run() -> bool {
-    const FLAGS: [&str; 7] = [
-        "--snap",
-        "--frames",
-        "--first-pixels",
-        "--tree",
-        "--trace",
-        "--strip",
-        "--script",
-    ];
-    std::env::args().any(|arg| FLAGS.contains(&arg.as_str()))
-}
-
-/// Whether Rune's `focus` only marks the window as wanting attention, which
-/// it does on Wayland. On X11 it restores a minimized window and takes the
-/// keyboard, and a finished export must not pull the user out of what they
-/// are typing elsewhere; there the status bar alone reports it. The test is
-/// winit's own choice of Wayland over X11.
-fn asks_for_attention_only() -> bool {
-    let set = |name| std::env::var_os(name).is_some_and(|value| !value.is_empty());
-    cfg!(target_os = "linux") && (set("WAYLAND_DISPLAY") || set("WAYLAND_SOCKET"))
-}
-
 pub fn poll(ui: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
     let started = Instant::now();
     ui.clock = clock;
     if ui.jump_open && !ui.jump.focused {
         // Clicking elsewhere leaves the readout as it was.
         ui.jump_open = false;
+    }
+    if !ui.show_media || ui.bin_graphics || ui.editor.assets.is_empty() {
+        ui.search.focused = false;
     }
     details::sync(ui);
     gallery::sync(ui);
@@ -475,9 +471,13 @@ pub fn poll(ui: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
     let waker = ui.waker();
     updates::sync(ui, waker);
     if ui.quit {
+        let project = ui
+            .editor
+            .project_path
+            .as_deref()
+            .filter(|_| !ui.editor.is_untitled());
         if let Some(app) = ui.updates.take_relaunch()
-            && let Err(error) =
-                eddie_core::update::relaunch(&app, ui.editor.project_path.as_deref())
+            && let Err(error) = eddie_core::update::relaunch(&app, project)
         {
             ui.quit = false;
             ui.editor.status = format!("Couldn't restart Eddie: {error}");
@@ -640,28 +640,6 @@ pub fn view(ui: &Ui, cx: &mut Cx<Ui>) -> El {
     dialogs::unsaved(ui, &mut overlays);
     ui.view_ms.set(started.elapsed().as_secs_f32() * 1000.0);
     rune_kit::root(body, overlays)
-}
-
-/// Resident memory in MiB for the status bar; 0 where it cannot be read.
-#[cfg(not(target_os = "macos"))]
-fn read_rss_mb() -> u64 {
-    std::fs::read_to_string("/proc/self/statm")
-        .ok()
-        .and_then(|statm| statm.split_whitespace().nth(1)?.parse::<u64>().ok())
-        .map_or(0, |pages| pages * 4096 / (1024 * 1024))
-}
-
-#[cfg(target_os = "macos")]
-fn read_rss_mb() -> u64 {
-    unsafe extern "C" {
-        fn proc_pid_rusage(pid: i32, flavor: i32, buffer: *mut u64) -> i32;
-    }
-    // `struct rusage_info_v0`: a 16-byte UUID, then ten 64-bit counts, of
-    // which the seventh is `ri_resident_size`.
-    let mut usage = [0u64; 12];
-    // SAFETY: flavor 0 (RUSAGE_INFO_V0) fills exactly those 96 bytes.
-    let read = unsafe { proc_pid_rusage(std::process::id() as i32, 0, usage.as_mut_ptr()) } == 0;
-    if read { usage[8] >> 20 } else { 0 }
 }
 
 #[cfg(test)]

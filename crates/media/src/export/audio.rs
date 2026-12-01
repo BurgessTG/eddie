@@ -42,7 +42,12 @@ pub(super) fn mix(
     let mut filters: Vec<String> = Vec::new();
     let mut labels: Vec<String> = Vec::new();
     let mut noise: HashMap<String, NoiseProfile> = HashMap::new();
-    for (clip, crossfade) in audible_runs(timeline, infos) {
+    let runs = audible_runs(timeline, infos);
+    // `amix` inherits its first input's channel layout; when mixing more than
+    // one run, upmix each branch to stereo after single-clip cleanup so a mono
+    // voice clip starting first never collapses stereo music to mono.
+    let stereo_mix = runs.len() > 1;
+    for (clip, crossfade) in runs {
         let Some(src) = clip.source.as_ref() else {
             continue;
         };
@@ -73,6 +78,7 @@ pub(super) fn mix(
             profile.as_ref(),
             idx,
             &label,
+            stereo_mix,
         ));
         labels.push(label);
     }
@@ -164,6 +170,7 @@ fn audible_runs(timeline: &Timeline, infos: &HashMap<String, MediaInfo>) -> Vec<
 /// One run's branch of the graph: input `idx` trimmed to the run, its
 /// `noise` reduced, sped, cleaned, set to its volume, faded, crossfaded,
 /// ducked and delayed to its place, as `[label]`.
+#[allow(clippy::too_many_arguments)]
 fn branch(
     timeline: &Timeline,
     options: &ExportOptions,
@@ -172,6 +179,7 @@ fn branch(
     noise: Option<&NoiseProfile>,
     idx: usize,
     label: &str,
+    stereo: bool,
 ) -> String {
     // To the sample, as the preview mixer places it. Whole milliseconds
     // left a gap or an overlap of up to 24 samples between clips that
@@ -195,17 +203,20 @@ fn branch(
     // The preview mixer's equal-power quarter sine, which multiplies the
     // clip's own fades.
     if crossfade.fade_in > 0.0 {
-        fades.push_str(&format!(
-            ",afade=t=in:st=0:d={}:curve=qsin",
-            f(crossfade.fade_in)
-        ));
+        let dur = crossfade.fade_in.min(clip.duration);
+        if dur > 0.0 {
+            fades.push_str(&format!(",afade=t=in:st=0:d={}:curve=qsin", f(dur)));
+        }
     }
     if crossfade.fade_out > 0.0 {
-        fades.push_str(&format!(
-            ",afade=t=out:st={}:d={}:curve=qsin",
-            f(clip.duration - crossfade.fade_out),
-            f(crossfade.fade_out)
-        ));
+        let dur = crossfade.fade_out.min(clip.duration);
+        if dur > 0.0 {
+            fades.push_str(&format!(
+                ",afade=t=out:st={}:d={}:curve=qsin",
+                f((clip.duration - dur).max(0.0)),
+                f(dur)
+            ));
+        }
     }
     let cleanup = if clip.clean_voice {
         crate::voice::voice_filter()
@@ -262,7 +273,7 @@ fn branch(
         fades.push_str(&format!(
             ",asetnsamples=n=256:p=0,volume=volume='pow({},min(1,{}))':eval=frame",
             f(f64::from(DUCK_LEVEL)),
-            amount.join("+")
+            super::animate::sum(&amount)
         ));
     }
     // Noise reduction runs on the source, before speed; it reads
@@ -282,9 +293,14 @@ fn branch(
             format!(",{chain},atrim=end={}", f(clip.duration)),
         ),
     };
+    let layout = if stereo {
+        ",aformat=channel_layouts=stereo"
+    } else {
+        ""
+    };
     format!(
         "[{idx}:a]atrim=start={}:end={},asetpts=PTS-STARTPTS,aresample=48000{denoise}{tempo}\
-         {cleanup},{volume}{fades},adelay=delays={delay}S:all=1[{label}]",
+         {cleanup},{volume}{fades},adelay=delays={delay}S:all=1{layout}[{label}]",
         f(clip.source_in),
         f(source_end),
     )

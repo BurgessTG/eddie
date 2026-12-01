@@ -4631,3 +4631,335 @@ fn every_transition_kind_draws_its_halfway_picture() {
         &[dimmed(B); 4],
     );
 }
+
+#[test]
+fn staggered_transitions_across_lanes_near_batch_boundary_export_cleanly() {
+    let fixture = Fixture::new();
+    let red = fixture.video("red.mp4", "color=c=red:s=320x180:r=30:d=10", "null", None);
+    let blue = fixture.video("blue.mp4", "color=c=blue:s=320x180:r=30:d=10", "null", None);
+    let green = fixture.video(
+        "green.mp4",
+        "color=c=green:s=320x180:r=30:d=10",
+        "null",
+        None,
+    );
+    let mut timeline = Timeline::new(30.0);
+    // Lane 1 (underneath): transition spans [7.5, 8.5] crossing the 8 s batch boundary.
+    video(&mut timeline, &red, 1, 0.0, 8.0, 0.0);
+    let b1 = video(&mut timeline, &blue, 1, 8.0, 2.0, 0.0);
+    timeline.clip_mut(b1).unwrap().transition = Some(Transition::new(TransitionKind::Mix, 1.0));
+    // Lane 0 (top, half-size PiP): staggered transition spans [7.2, 8.2], overlapping
+    // Lane 1's transition across the 8 s batch boundary.
+    let top_a = video(&mut timeline, &green, 0, 0.0, 7.7, 0.0);
+    let top_b = video(&mut timeline, &red, 0, 7.7, 2.3, 0.0);
+    for id in [top_a, top_b] {
+        timeline.clip_mut(id).unwrap().transform.scale = 0.4;
+    }
+    timeline.clip_mut(top_b).unwrap().transition = Some(Transition::new(TransitionKind::Mix, 1.0));
+
+    let out = fixture.export("staggered.mp4", &timeline);
+    let pics = frames(&out);
+    assert_eq!(pics.len(), 300);
+    // Corner pixel outside the 0.4x PiP shows Lane 1 (never black across [7.5, 8.5]).
+    for (offset, pic) in pics[210..270].iter().enumerate() {
+        let frame = 210 + offset;
+        let corner = colors_at(pic, 320, &[(10, 10)])[0];
+        assert!(
+            corner[0] > 40 || corner[2] > 40,
+            "frame {frame} corner unexpectedly black: {corner:?}"
+        );
+    }
+}
+
+#[test]
+fn export_handles_over_100_volume_keys_and_ducking_ranges() {
+    let fixture = Fixture::new();
+    // 200 s audio-only clip: 120 unmerged ducking ranges (1.6 s apart > 1.3 s merge
+    // threshold) + 120 volume keyframes. Flat `+` exceeds FFmpeg's 100-level AVExpr cap.
+    let wav = fixture.0.join("bed.wav");
+    run(Command::new("ffmpeg").args([
+        "-y",
+        "-v",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=frequency=440:sample_rate=48000:duration=200",
+        "-c:a",
+        "pcm_s16le",
+        wav.to_str().unwrap(),
+    ]));
+    let wav = wav.to_str().unwrap().to_owned();
+    let mut timeline = Timeline::new(30.0);
+    timeline.add_media_clip("speech", ClipKind::Audio, 0, 0.0, 200.0, 0.0, &wav);
+    let bed = timeline.add_media_clip("bed", ClipKind::Audio, 1, 0.0, 200.0, 0.0, &wav);
+    timeline.clip_mut(bed).unwrap().duck = true;
+    for i in 0..120 {
+        let at = f64::from(i) * 1.6;
+        let value = if i % 2 == 0 { 0.8 } else { 0.6 };
+        timeline
+            .clip_mut(bed)
+            .unwrap()
+            .keyframes
+            .set(Property::Volume, at, value);
+    }
+    let speech_ranges: Vec<(f64, f64)> = (0..120)
+        .map(|i| {
+            let s = f64::from(i) * 1.6 + 0.1;
+            (s, s + 0.1)
+        })
+        .collect();
+    assert_eq!(
+        timeline
+            .duck_ranges(
+                timeline.clip(bed).unwrap(),
+                &HashMap::from([(wav.clone(), speech_ranges.clone())]),
+            )
+            .len(),
+        120,
+        "all 120 ducking ranges must remain distinct"
+    );
+    let mut options = openreel_media::ExportOptions::default();
+    options.settings.kind = openreel_media::ExportKind::Audio;
+    options.settings.audio = openreel_media::AudioFormat::Wav;
+    options.speech.insert(wav.clone(), speech_ranges);
+    let mut infos = HashMap::new();
+    infos.insert(wav.clone(), openreel_media::probe(&wav).unwrap());
+    let out = fixture.0.join("many_exprs.wav");
+    let (tx, _rx) = std::sync::mpsc::channel();
+    openreel_media::export_timeline(&timeline, &infos, &out, &options, tx)
+        .expect("balanced AVExpr should export >100 keyframes and ducking ranges");
+    assert!(out.exists());
+}
+
+#[test]
+fn export_rejects_timeline_too_short_for_one_frame() {
+    let fixture = Fixture::new();
+    let pic = fixture.color("red.mp4", "red", None);
+    let mut timeline = Timeline::new(30.0);
+    let id = video(&mut timeline, &pic, 0, 0.0, 1.0, 0.0);
+    timeline.clip_mut(id).unwrap().duration = 1e-12;
+    let mut infos = HashMap::new();
+    infos.insert(pic.clone(), openreel_media::probe(&pic).unwrap());
+    let (tx, _rx) = std::sync::mpsc::channel();
+    let err = openreel_media::export_timeline(
+        &timeline,
+        &infos,
+        &fixture.0.join("tiny.mp4"),
+        &openreel_media::ExportOptions::default(),
+        tx,
+    )
+    .unwrap_err();
+    assert!(err.contains("short") || err.contains("empty"), "{err}");
+}
+
+#[test]
+fn pal8_transparent_png_keeps_alpha_in_native_decoder() {
+    let fixture = Fixture::new();
+    let png_path = fixture.0.join("pal8.png");
+    // Left half opaque red, right half fully transparent, quantized to PAL8.
+    run(Command::new("ffmpeg").args([
+        "-y",
+        "-v",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "nullsrc=s=64x32:r=1:d=1",
+        "-vf",
+        "format=rgba,geq=r='if(lt(X,32),255,0)':g=0:b=0:a='if(lt(X,32),255,0)',split[a][b];[a]palettegen=reserve_transparent=1[p];[b][p]paletteuse",
+        "-frames:v",
+        "1",
+        png_path.to_str().unwrap(),
+    ]));
+    let frame = openreel_media::VideoDecoder::open(png_path.to_str().unwrap(), 64, false)
+        .unwrap()
+        .frame_at(0.0)
+        .unwrap();
+    let left_alpha = frame.rgba[(16 * 64 + 10) * 4 + 3];
+    let right_alpha = frame.rgba[(16 * 64 + 50) * 4 + 3];
+    assert_eq!(left_alpha, 255, "opaque half lost alpha");
+    assert_eq!(right_alpha, 0, "PAL8 transparent pixels became opaque");
+}
+
+#[test]
+fn blur_background_with_chroma_key_keeps_lower_lane_visible() {
+    let fixture = Fixture::new();
+    let blue = fixture.color("blue.mp4", "blue", None);
+    let green = fixture.color("green.mp4", "#00b140", None);
+    let mut timeline = Timeline::new(30.0);
+    video(&mut timeline, &blue, 1, 0.0, 1.0, 0.0);
+    let top = video(&mut timeline, &green, 0, 0.0, 1.0, 0.0);
+    let clip = timeline.clip_mut(top).unwrap();
+    clip.transform.scale = 0.5;
+    clip.background = Background::Blur;
+    clip.chroma = Some(openreel_engine::ChromaKey::default());
+    let pics = frames(&fixture.export("blur_chroma.mp4", &timeline));
+    // Both outer (blurred background) and centre (keyed fg) must reveal blue lane below, not green.
+    for (x, y) in [(10, 10), (160, 90)] {
+        let px = colors_at(&pics[10], 320, &[(x, y)])[0];
+        assert!(
+            px[2] > 180 && px[1] < 40,
+            "at ({x},{y}) expected blue through keyed blur, got {px:?}"
+        );
+    }
+}
+
+#[test]
+fn slide_transition_with_blurred_background_preserves_outgoing_clip_in_canvas() {
+    let red_px = [255, 0, 0, 255].repeat(32 * 32);
+    let blue_px = [0, 0, 255, 255].repeat(32 * 32);
+    let mut canvas = openreel_media::Canvas::new(64, 32, (64.0, 32.0));
+    let full = openreel_engine::place(
+        (64.0, 32.0),
+        (32.0, 32.0),
+        &Transform {
+            scale: 2.0,
+            ..Default::default()
+        },
+    );
+    let half = openreel_engine::place(
+        (64.0, 32.0),
+        (32.0, 32.0),
+        &Transform {
+            scale: 0.5,
+            ..Default::default()
+        },
+    );
+    canvas.draw(&openreel_media::Layer {
+        image: openreel_media::Image {
+            width: 32,
+            height: 32,
+            rgba: &red_px,
+        },
+        source: (32.0, 32.0),
+        placement: full,
+        blur: false,
+        opacity: 1.0,
+        blend: openreel_engine::BlendMode::Normal,
+        mask: None,
+        window: None,
+        shift: [0.0, 0.0],
+    });
+    // Slide incoming blue (with blurred bg) halfway in from the right.
+    canvas.draw(&openreel_media::Layer {
+        image: openreel_media::Image {
+            width: 32,
+            height: 32,
+            rgba: &blue_px,
+        },
+        source: (32.0, 32.0),
+        placement: half,
+        blur: true,
+        opacity: 1.0,
+        blend: openreel_engine::BlendMode::Normal,
+        mask: None,
+        window: None,
+        shift: [32.0, 0.0],
+    });
+    let rgba = &canvas.rgba;
+    let left = &rgba[(16 * 64 + 8) * 4..][..3];
+    let right = &rgba[(16 * 64 + 48) * 4..][..3];
+    assert!(
+        left[0] > 200 && left[2] < 20,
+        "left half should keep outgoing red, got {left:?}"
+    );
+    assert!(
+        right[2] > 200 && right[0] < 20,
+        "right half should show incoming blue, got {right:?}"
+    );
+}
+
+#[test]
+fn stereo_music_survives_amix_when_mono_voice_starts_first() {
+    let fixture = Fixture::new();
+    let pic = fixture.color("black.mp4", "black", None);
+    let mono = fixture.0.join("mono.wav");
+    run(Command::new("ffmpeg").args([
+        "-y",
+        "-v",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=frequency=220:sample_rate=48000:duration=1",
+        "-ac",
+        "1",
+        "-c:a",
+        "pcm_s16le",
+        mono.to_str().unwrap(),
+    ]));
+    let stereo = fixture.0.join("stereo.wav");
+    run(Command::new("ffmpeg").args([
+        "-y",
+        "-v",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "aevalsrc=0.4*sin(2*PI*440*t)|0.4*sin(2*PI*880*t):s=48000:d=1",
+        "-c:a",
+        "pcm_s16le",
+        stereo.to_str().unwrap(),
+    ]));
+    let mut timeline = Timeline::new(30.0);
+    video(&mut timeline, &pic, 0, 0.0, 1.5, 0.0);
+    // Mono starts earlier (0.0) than stereo (0.5): amix must still output stereo.
+    timeline.add_media_clip(
+        "voice",
+        ClipKind::Audio,
+        0,
+        0.0,
+        0.5,
+        0.0,
+        mono.to_str().unwrap(),
+    );
+    timeline.add_media_clip(
+        "music",
+        ClipKind::Audio,
+        1,
+        0.5,
+        1.0,
+        0.0,
+        stereo.to_str().unwrap(),
+    );
+    let out = fixture.export("mixed.mp4", &timeline);
+    let probe = Command::new("ffprobe")
+        .args([
+            "-v",
+            "error",
+            "-select_streams",
+            "a:0",
+            "-show_entries",
+            "stream=channels",
+            "-of",
+            "csv=p=0",
+        ])
+        .arg(&out)
+        .output()
+        .unwrap();
+    let channels: u32 = String::from_utf8_lossy(&probe.stdout)
+        .trim()
+        .parse()
+        .unwrap();
+    assert_eq!(channels, 2, "stereo music collapsed to mono");
+}
+
+#[test]
+fn freeze_frame_past_last_video_pts_holds_last_frame_instead_of_black() {
+    let fixture = Fixture::new();
+    let red = fixture.video("red1s.mp4", "color=c=red:s=160x90:r=30:d=1", "null", None);
+    let mut timeline = Timeline::new(30.0);
+    let id = video(&mut timeline, &red, 0, 0.0, 1.0, 0.0);
+    let clip = timeline.clip_mut(id).unwrap();
+    clip.freeze = true;
+    // Past the final frame's PTS (29/30 = 0.9667 s) as happens when audio outlasts video.
+    clip.source_in = 1.0167;
+    let pics = frames(&fixture.export("freeze_eof.mp4", &timeline));
+    assert_eq!(pics.len(), 30);
+    let px = colors_at(&pics[15], 160, &[(80, 45)])[0];
+    assert!(
+        px[0] > 200 && px[1] < 30 && px[2] < 30,
+        "expected held red frame, got {px:?}"
+    );
+}

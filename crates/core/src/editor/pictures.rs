@@ -494,13 +494,35 @@ impl StripSource {
     /// picture (saved per file; this decodes the whole file at 64 px).
     /// `None` when they cannot be measured.
     fn shots(&self) -> Option<Vec<(f64, f64)>> {
-        type Cache = HashMap<(String, u64), Vec<(f64, f64)>>;
+        type Key = (String, u64, u64, u128);
+        type Cache = HashMap<Key, Vec<(f64, f64)>>;
         static DETECTED: Mutex<Option<Cache>> = Mutex::new(None);
         if let Some(shots) = &self.shots {
             return Some(shots.clone());
         }
-        let key = (self.info.path.clone(), self.info.duration.to_bits());
-        if let Some(shots) = DETECTED.lock().unwrap().get_or_insert_default().get(&key) {
+        let (size, mtime) = std::fs::metadata(&self.info.path)
+            .ok()
+            .map(|meta| {
+                let nanos = meta
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map_or(0, |d| d.as_nanos());
+                (meta.len(), nanos)
+            })
+            .unwrap_or((0, 0));
+        let key = (
+            self.info.path.clone(),
+            self.info.duration.to_bits(),
+            size,
+            mtime,
+        );
+        if let Some(shots) = DETECTED
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get_or_insert_default()
+            .get(&key)
+        {
             return Some(shots.clone());
         }
         let saved = self
@@ -510,7 +532,7 @@ impl StripSource {
         if let Some(shots) = saved {
             DETECTED
                 .lock()
-                .unwrap()
+                .unwrap_or_else(|e| e.into_inner())
                 .get_or_insert_default()
                 .insert(key, shots.clone());
             return Some(shots);
@@ -530,7 +552,7 @@ impl StripSource {
         }
         DETECTED
             .lock()
-            .unwrap()
+            .unwrap_or_else(|e| e.into_inner())
             .get_or_insert_default()
             .insert(key, shots.clone());
         if let Some(dir) = &self.store {

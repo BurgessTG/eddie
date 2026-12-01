@@ -44,14 +44,18 @@ pub(super) fn button(
             "Add a {what} key at the playhead; with two or more, the {what} changes from key to key"
         )
     };
-    theme::icon_button(
+    let button = theme::icon_button(
         key,
         icons::key(here, c().foreground),
         &help,
         animated,
         on_clip,
-    )
-    .on_press(move |ui: &mut Ui| ui.editor.toggle_keys(id, properties))
+    );
+    if on_clip {
+        button.on_press(move |ui: &mut Ui| ui.editor.toggle_keys(id, properties))
+    } else {
+        button
+    }
 }
 
 /// Previous and next key, for a clip with keys.
@@ -74,9 +78,14 @@ pub(super) fn navigation(ui: &Ui, id: ClipId, clip: &Clip, width: f32) -> Option
             )
         };
         let enabled = ui.editor.key_beside(id, forward).is_some();
-        theme::button(key, label, Variant::Secondary, help, enabled).on_press(move |ui: &mut Ui| {
-            ui.editor.seek_key(id, forward);
-        })
+        let button = theme::button(key, label, Variant::Secondary, help, enabled);
+        if enabled {
+            button.on_press(move |ui: &mut Ui| {
+                ui.editor.seek_key(id, forward);
+            })
+        } else {
+            button
+        }
     };
     Some(button_row(vec![step(false), step(true)], width).py(2.0))
 }

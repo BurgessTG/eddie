@@ -235,7 +235,11 @@ pub(super) fn frame_motions(
     motions: &Path,
     options: &str,
 ) -> MediaResult<Vec<warp::Motion>> {
-    let folder = motions.parent().unwrap_or(Path::new("."));
+    let folder = motions
+        .parent()
+        .filter(|path| !path.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let input_name = motions.file_name().unwrap_or(motions.as_os_str());
     let written = folder.join("global_motions.trf");
     let (rate_num, rate_den) = picture.rate;
     let mut command = crate::cli::ffmpeg();
@@ -249,7 +253,7 @@ pub(super) fn frame_motions(
         .args(["-frames:v", "1", "-vf"])
         .arg(format!(
             "format=yuv420p,vidstabtransform=input={}:{options}:debug=1",
-            filter_value(&motions.to_string_lossy())
+            filter_value(&input_name.to_string_lossy())
         ))
         .args(["-f", "null", "-"]);
     run(command, "reading the camera's motion").map_err(explain)?;

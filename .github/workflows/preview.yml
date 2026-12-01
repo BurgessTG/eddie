@@ -76,14 +76,34 @@ jobs:
           VERSION: ${{ needs.app.outputs.version }}
         run: |
           zip="Eddie-$VERSION-build$BUILD-macos-arm64.zip"
+          sources="Eddie-$VERSION-ffmpeg-sources.tar"
           mv "dist/Eddie-$VERSION-macos-arm64.zip" "dist/$zip"
           base="https://github.com/$GITHUB_REPOSITORY"
           packaging/release/manifest.sh "$VERSION" "$BUILD" "$SHA" \
             "$base/commits/$SHA" "dist/$zip" "$base/releases/download/preview/$zip" > dist/update.json
           cp "dist/$zip" dist/Eddie-macos-arm64.zip  # a link that never changes
-          gh release delete preview --cleanup-tag --yes 2>/dev/null || true
-          gh release create preview --target "$SHA" --prerelease --latest=false \
-            --title "Preview: $VERSION build $BUILD" \
-            --notes "Built from $SHA, a master commit CI passed. Less tried than a release. In Eddie, Settings → Updates → Previews installs these as they come." \
-            "dist/$zip" dist/Eddie-macos-arm64.zip \
-            "dist/Eddie-$VERSION-ffmpeg-sources.tar" dist/update.json
+          title="Preview: $VERSION build $BUILD"
+          notes="Built from $SHA, a master commit CI passed. Less tried than a release. In Eddie, Settings → Updates → Previews installs these as they come."
+          if gh release view preview >/dev/null 2>&1; then
+            old_assets=$(gh release view preview --json assets --jq '.assets[].name')
+            # Upload binaries before update.json so clients never read a manifest
+            # pointing to an asset that is not uploaded yet, and never delete the
+            # release first (which would cause 404s during upload).
+            gh release upload preview --clobber \
+              "dist/$zip" dist/Eddie-macos-arm64.zip "dist/$sources"
+            gh release upload preview --clobber dist/update.json
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/preview" \
+              -f sha="$SHA" -F force=true >/dev/null
+            gh release edit preview --target "$SHA" --prerelease --latest=false \
+              --title "$title" --notes "$notes"
+            printf '%s\n' "$old_assets" | while IFS= read -r name; do
+              case "$name" in
+                "" | "$zip" | "Eddie-macos-arm64.zip" | "$sources" | "update.json") ;;
+                *) gh release delete-asset preview "$name" --yes || true ;;
+              esac
+            done
+          else
+            gh release create preview --target "$SHA" --prerelease --latest=false \
+              --title "$title" --notes "$notes" \
+              "dist/$zip" dist/Eddie-macos-arm64.zip "dist/$sources" dist/update.json
+          fi

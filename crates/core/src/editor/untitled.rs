@@ -75,8 +75,11 @@ impl Editor {
 }
 
 impl Drop for Editor {
-    /// An untitled project with no clips goes with its editor.
+    /// Cancel background measurement and drop an empty untitled project.
     fn drop(&mut self) {
+        if let Some(cancel) = self.loudness_cancel.take() {
+            cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
         if let Some(path) = self.untitled.take() {
             self.server = None;
             self.project_lock = None;

@@ -97,8 +97,23 @@ pub fn sync(ui: &mut Ui, waker: impl Fn() + Send + 'static) {
         return;
     };
     let state = &mut ui.updates;
-    if let Some(answer) = state.answers.as_ref().and_then(|rx| rx.try_recv().ok()) {
-        state.answers = None;
+    let received = match state.answers.as_ref().map(Receiver::try_recv) {
+        Some(Ok(answer)) => {
+            state.answers = None;
+            Some(answer)
+        }
+        Some(Err(mpsc::TryRecvError::Disconnected)) => {
+            state.answers = None;
+            if let Phase::Installing(release) = std::mem::replace(&mut state.phase, Phase::UpToDate)
+            {
+                ui.editor.status = "The update stopped unexpectedly.".to_owned();
+                state.phase = Phase::Available(release);
+            }
+            None
+        }
+        Some(Err(mpsc::TryRecvError::Empty)) | None => None,
+    };
+    if let Some(answer) = received {
         match answer {
             Answer::Checked(checked, result) => {
                 let installing =
@@ -136,8 +151,8 @@ pub fn sync(ui: &mut Ui, waker: impl Fn() + Send + 'static) {
             }
         }
     }
-    // Work can start during the download. Finish it and let any open file or
-    // save dialog answer its own question before asking to leave the project.
+    // Work can start during the download. Finish active work, gestures and
+    // open dialogs before asking to leave the project.
     if let Phase::Installed {
         app,
         restart_requested,
@@ -145,11 +160,22 @@ pub fn sync(ui: &mut Ui, waker: impl Fn() + Send + 'static) {
         && *restart_requested
         && ui.pending_discard.is_none()
         && ui.file_dialog.is_none()
+        && !ui.show_settings
+        && !ui.show_export
+        && !ui.show_shortcuts
+        && !ui.show_voiceover
+        && ui.marker_edit.id.is_none()
+        && !ui.pointer_held
+        && ui.monitor_drag.is_none()
+        && ui.title_drag.is_none()
+        && ui.bin_drag.is_none()
         && !ui.editor.exporting()
         && !ui.editor.voiceover_busy()
         && !ui.editor.importing()
         && !ui.editor.curating()
         && !ui.editor.remaking()
+        && ui.editor.proxy_progress().is_none()
+        && !ui.editor.server_busy()
     {
         *restart_requested = false;
         let restart = Discard::Restart(app.clone());
@@ -259,7 +285,9 @@ pub fn control(ui: &Ui) -> Option<El> {
                 true,
             )
             .on_press(move |ui: &mut Ui| {
-                if let Err(error) = crate::shell::open_externally(&notes) {
+                if !update::safe_url(&notes) {
+                    ui.editor.status = "Could not open the release notes: unsafe URL.".to_owned();
+                } else if let Err(error) = crate::shell::open_externally(&notes) {
                     ui.editor.status = format!("Could not open the release notes: {error}");
                 }
             })

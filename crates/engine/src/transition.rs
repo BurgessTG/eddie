@@ -306,7 +306,10 @@ impl Timeline {
                 continue;
             };
             let half = span.end - span.cut;
-            let (out, into) = (self.sound_at(from, span.cut), self.sound_at(to, span.cut));
+            let (out, into) = (
+                self.sound_at(from, span.cut, true),
+                self.sound_at(to, span.cut, false),
+            );
             if let (Some(out), Some(into)) = (out, into) {
                 let continues = out.source == into.source
                     && out.speed == into.speed
@@ -330,16 +333,19 @@ impl Timeline {
         crossfades
     }
 
-    /// A video clip's own sound, or the sound detached from it when that
-    /// starts or ends at `cut` too.
-    fn sound_at<'a>(&'a self, clip: &'a Clip, cut: f64) -> Option<&'a Clip> {
+    /// A video clip's own sound, or the sound detached from it when its
+    /// matching edge (`end` for outgoing, `start` for incoming) meets `cut`.
+    fn sound_at<'a>(&'a self, clip: &'a Clip, cut: f64, outgoing: bool) -> Option<&'a Clip> {
         if clip.embedded_audio && clip.source.is_some() && !clip.still() {
             return Some(clip);
         }
         let partner = self.clip(clip.linked_clip?)?;
-        let meets = [partner.start, partner.end()]
-            .iter()
-            .any(|edge| (edge - cut).abs() <= 0.5 / self.fps);
+        let edge = if outgoing {
+            partner.end()
+        } else {
+            partner.start
+        };
+        let meets = (edge - cut).abs() <= 0.5 / self.fps;
         (partner.kind == ClipKind::Audio && partner.source.is_some() && meets).then_some(partner)
     }
 }

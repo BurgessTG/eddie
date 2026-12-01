@@ -522,8 +522,9 @@ pub fn sync(ui: &mut Ui) {
         .selected
         .filter(|id| ui.editor.timeline.clip(*id).is_some());
     if !ui.show_inspector || selected.is_none() {
-        // The fields are gone; none of them may keep plain keys.
+        // The fields are gone; none of them may keep plain keys or an open list.
         ui.details.blur();
+        ui.details.select = None;
     }
     let focused = Field::ALL
         .into_iter()

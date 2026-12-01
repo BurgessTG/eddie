@@ -14,6 +14,7 @@ use crate::{MediaResult, RawFrame};
 
 mod hardware;
 mod heif;
+mod orient;
 mod photo;
 mod scaler;
 mod stills;
@@ -24,6 +25,7 @@ pub use hardware::{
     inject_hardware_fault, set_hardware_decode, take_hardware_failure, warm_hardware_decode,
 };
 pub(crate) use heif::{heif_picture, Heif, TileGrid};
+pub(crate) use orient::{display_orientation, matrix_orientation, Orientation};
 pub(crate) use photo::{is_photo, open_input};
 use scaler::Scaler;
 pub(crate) use stills::frame_at;
@@ -609,41 +611,13 @@ impl VideoDecoder {
             self.scaler = Scaler::new(source, self.orientation.turns, self.target_w, self.fast)?.0;
         }
         let scaled = self.scaler.run(picture)?;
-        let stride = scaled.stride(0);
-        let width = self.target_w as usize;
-        let height = self.target_h as usize;
-        buffer.resize(width * height * 4, 0);
-        let data = scaled.data(0);
-        // Output pixel (x, y) reads this scaled pixel. The scaled picture is
-        // width×height, or height×width (transposed) for a quarter turn.
-        let Orientation { turns, mirror } = self.orientation;
-        let scaled_w = if turns % 2 == 1 { height } else { width };
-        let source = |x: usize, y: usize| {
-            let (sx, sy) = match turns {
-                1 => (y, width - 1 - x),
-                2 => (width - 1 - x, height - 1 - y),
-                3 => (height - 1 - y, x),
-                _ => (x, y),
-            };
-            // The mirror comes before the turn.
-            (if mirror { scaled_w - 1 - sx } else { sx }, sy)
-        };
-        if self.orientation == Orientation::default() {
-            for row in 0..height {
-                let src = row * stride;
-                let dst = row * width * 4;
-                buffer[dst..dst + width * 4].copy_from_slice(&data[src..src + width * 4]);
-            }
-        } else {
-            for y in 0..height {
-                for x in 0..width {
-                    let (sx, sy) = source(x, y);
-                    let src = sy * stride + sx * 4;
-                    let dst = (y * width + x) * 4;
-                    buffer[dst..dst + 4].copy_from_slice(&data[src..src + 4]);
-                }
-            }
-        }
+        self.orientation.copy_rgba(
+            scaled.data(0),
+            scaled.stride(0),
+            self.target_w as usize,
+            self.target_h as usize,
+            &mut buffer,
+        );
         Ok(RawFrame {
             width: self.target_w,
             height: self.target_h,
@@ -683,57 +657,5 @@ impl VideoDecoder {
             .next_decoded()?
             .ok_or_else(|| "no frame decoded at requested time".to_owned())?;
         self.scale_decoded_into(buffer).map(|frame| (pts, frame))
-    }
-}
-
-/// How a picture is shown upright: mirrored left to right when `mirror`,
-/// then turned `turns` quarter turns clockwise.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Orientation {
-    pub(crate) turns: u8,
-    pub(crate) mirror: bool,
-}
-
-/// How `stream` is shown upright, from its display matrix.
-pub(crate) fn display_orientation(stream: &ffmpeg::format::stream::Stream) -> Orientation {
-    stream
-        .side_data()
-        .find(|data| {
-            data.kind() == ffmpeg::codec::packet::side_data::Type::DisplayMatrix
-                && data.data().len() >= 36
-        })
-        // SAFETY: a display matrix is nine i32 values in an
-        // av_malloc-aligned side-data buffer owned by the stream.
-        .map_or_else(Orientation::default, |data| unsafe {
-            matrix_orientation(data.data().as_ptr().cast())
-        })
-}
-
-/// How a picture is shown upright, from a display matrix, as the FFmpeg
-/// CLI's autorotate shows it (quarter turns only). A mirrored matrix (EXIF
-/// orientations 2, 4, 5 and 7, HEIF's `imir`) has a negative determinant,
-/// and `av_display_rotation_get` reads it as a vertical flip and a turn:
-/// a left-to-right mirror and half a turn more.
-///
-/// # Safety
-/// `matrix` points at nine aligned i32 values.
-pub(crate) unsafe fn matrix_orientation(matrix: *const i32) -> Orientation {
-    // SAFETY: as the caller promises.
-    let (degrees, m) = unsafe {
-        (
-            ffmpeg::ffi::av_display_rotation_get(matrix),
-            std::slice::from_raw_parts(matrix, 9),
-        )
-    };
-    let mirror = i64::from(m[0]) * i64::from(m[4]) < i64::from(m[1]) * i64::from(m[3]);
-    // Counterclockwise degrees, as ffprobe reports them.
-    let turns = if degrees.is_finite() {
-        (-degrees / 90.0).round().rem_euclid(4.0) as u8
-    } else {
-        0
-    };
-    Orientation {
-        turns: (turns + if mirror { 2 } else { 0 }) % 4,
-        mirror,
     }
 }

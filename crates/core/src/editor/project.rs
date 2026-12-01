@@ -86,6 +86,23 @@ fn same_file(file: &File, path: &Path) -> bool {
     }
 }
 
+/// Ensure a project path carries the `.eddie` extension (case-insensitive),
+/// appending rather than replacing so `"cut v1.2"` becomes `"cut v1.2.eddie"`.
+pub(super) fn project_file_path(path: &Path) -> PathBuf {
+    if path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case(EXTENSION))
+    {
+        path.to_path_buf()
+    } else {
+        // Added, not swapped in: "cut v1.2" must not become "cut v1".
+        let mut name = path.as_os_str().to_owned();
+        name.push(".");
+        name.push(EXTENSION);
+        PathBuf::from(name)
+    }
+}
+
 impl Editor {
     /// A window or `eddie serve` holds its project's file, so a command
     /// that cannot reach this editor waits instead of changing the file
@@ -113,15 +130,7 @@ impl Editor {
     }
 
     pub fn save_project_to(&mut self, path: &Path) -> Result<(), String> {
-        let path = if path.extension().is_some_and(|ext| ext == EXTENSION) {
-            path.to_path_buf()
-        } else {
-            // Added, not swapped in: "cut v1.2" must not become "cut v1".
-            let mut name = path.as_os_str().to_owned();
-            name.push(".");
-            name.push(EXTENSION);
-            PathBuf::from(name)
-        };
+        let path = project_file_path(path);
         let path = std::path::absolute(&path).unwrap_or(path);
         let body = json!({
             "version": VERSION,
@@ -180,6 +189,10 @@ impl Editor {
         let saved_dir = value["projectDir"].as_str().map(PathBuf::from);
 
         self.set_playing(false);
+        self.close_microphone();
+        self.remakes.cancel_all();
+        self.graphic_drafts.clear();
+        self.import_errors.clear();
         // Reopening the held project keeps the hold. Let go, it could not
         // always be taken back: a child process started meanwhile keeps a
         // copy until it execs.
@@ -196,9 +209,7 @@ impl Editor {
         self.selected = None;
         self.playhead = 0.0;
         self.forget_stills();
-        if let Some(mute) = value["muteMusicBeds"].as_bool() {
-            self.mute_music_beds = mute;
-        }
+        self.mute_music_beds = value["muteMusicBeds"].as_bool().unwrap_or(true);
 
         // Shapes and stickers are drawn again here, not imported.
         self.restore_graphics();
@@ -291,6 +302,7 @@ impl Editor {
                 .rewrite(|timeline| relink_clips(timeline, old, &new));
         }
         let count = found.len();
+        self.forget_stills();
         self.restore_remakes();
         self.spawn_import(found.into_iter().map(|(_, new)| new).collect());
         self.status = match self.missing_media.len() {
@@ -306,6 +318,11 @@ impl Editor {
     /// importing or being curated stay so their work is not lost.
     pub fn new_project(&mut self) {
         self.set_playing(false);
+        self.close_microphone();
+        self.remakes.cancel_all();
+        self.graphic_drafts.clear();
+        self.import_errors.clear();
+        self.import_queue.clear();
         self.timeline = Timeline::empty_project().with_format(self.timeline.format);
         self.history.reset(&self.timeline);
         self.saved_timeline = self.timeline.clone();

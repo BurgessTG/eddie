@@ -79,7 +79,12 @@ impl Timeline {
     pub fn add_marker(&mut self, time: f64, name: &str, color: MarkerColor) -> MarkerId {
         let id = self.next_marker;
         self.next_marker += 1;
-        let time = self.snap(time.clamp(0.0, MAX_TIMELINE_SECONDS));
+        let clamped = if time.is_finite() {
+            time.clamp(0.0, MAX_TIMELINE_SECONDS)
+        } else {
+            0.0
+        };
+        let time = self.snap(clamped);
         self.markers.push(Marker {
             id,
             time,
@@ -100,7 +105,12 @@ impl Timeline {
     /// Move a marker to `time`, on the frame grid. False when there is no
     /// such marker.
     pub fn move_marker(&mut self, id: MarkerId, time: f64) -> bool {
-        let time = self.snap(time.clamp(0.0, MAX_TIMELINE_SECONDS));
+        let clamped = if time.is_finite() {
+            time.clamp(0.0, MAX_TIMELINE_SECONDS)
+        } else {
+            0.0
+        };
+        let time = self.snap(clamped);
         match self.marker_mut(id) {
             Some(marker) => {
                 marker.time = time;

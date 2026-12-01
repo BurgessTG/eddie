@@ -483,3 +483,37 @@ fn a_proxy_shows_each_picture_at_the_originals_time() {
     }
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn frame_motions_reads_a_relative_motions_path() {
+    let dir = folder("relative-motions");
+    let motions = dir.join("motions.trf");
+    fs::write(
+        &motions,
+        "VID.STAB 1\n# accuracy = 15\nFrame 1 (List 0 [])\n",
+    )
+    .unwrap();
+    // Build a relative path from cwd to `motions` without mutating process cwd.
+    let cwd = std::env::current_dir().unwrap();
+    let mut relative = PathBuf::new();
+    for component in cwd.components() {
+        if matches!(component, std::path::Component::Normal(_)) {
+            relative.push("..");
+        }
+    }
+    for component in motions.components() {
+        if let std::path::Component::Normal(part) = component {
+            relative.push(part);
+        }
+    }
+    assert!(relative.is_relative());
+    let picture = Picture {
+        width: 64,
+        height: 48,
+        rate: (30, 1),
+    };
+    let path = stabilize::frame_motions(picture, &relative, "smoothing=10:zoom=0:optzoom=1")
+        .expect("relative motions path should resolve inside current_dir");
+    assert_eq!(path.len(), 1);
+    let _ = fs::remove_dir_all(&dir);
+}

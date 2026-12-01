@@ -85,6 +85,7 @@ pub fn open(ui: &mut Ui, id: MarkerId) {
 }
 
 pub fn close(ui: &mut Ui) {
+    sync(ui);
     ui.marker_edit.id = None;
     ui.marker_edit.name.focused = false;
 }
@@ -97,7 +98,8 @@ pub fn sync(ui: &mut Ui) {
         return;
     };
     let Some(marker) = ui.editor.timeline.marker_mut(id) else {
-        close(ui);
+        edit.id = None;
+        edit.name.focused = false;
         return;
     };
     if edit.name.focused {
@@ -271,7 +273,8 @@ pub fn overlays(ui: &Ui, overlays: &mut Vec<El>) {
         true,
     )
     .on_press(move |ui: &mut Ui| {
-        close(ui);
+        ui.marker_edit.id = None;
+        ui.marker_edit.name.focused = false;
         ui.editor.delete_marker(id);
     });
     let card = theme::card()

@@ -129,6 +129,11 @@ pub struct Server {
 }
 
 impl Server {
+    /// Whether any live-socket agent job is still in flight.
+    pub fn busy(&self) -> bool {
+        !self.jobs.is_empty()
+    }
+
     /// Listen in `dir` for `project`. Fails when another editor already
     /// does. `untitled` says the project is a window's untitled one.
     pub fn bind(

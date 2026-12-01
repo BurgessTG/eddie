@@ -35,7 +35,7 @@ pub fn make_proxy(
     if !info.has_video || info.photo {
         return Err(format!("{source} has no footage to make a proxy of"));
     }
-    let width = width.min(info.width) & !1;
+    let width = (width.min(info.width) & !1).max(2);
     let height = scaled_height(info.width, info.height, width);
     let scratch = ScratchDir::beside(output)?;
     let partial = scratch.0.join("proxy.mov");
@@ -97,7 +97,7 @@ fn background(command: &mut std::process::Command) {
     unsafe extern "C" {
         fn setpriority(which: i32, who: u32, priority: i32) -> i32;
         #[cfg(target_os = "linux")]
-        fn prctl(option: i32, arg: u64, ...) -> i32;
+        fn prctl(option: i32, arg2: u64, arg3: u64, arg4: u64, arg5: u64) -> i32;
     }
     // SAFETY: setpriority and prctl are system calls that read no memory,
     // safe between fork and exec. PRIO_PROCESS (0) with 0 is the new
@@ -106,7 +106,7 @@ fn background(command: &mut std::process::Command) {
         command.pre_exec(|| {
             setpriority(0, 0, 10);
             #[cfg(target_os = "linux")]
-            prctl(1, 9);
+            prctl(1, 9, 0, 0, 0);
             Ok(())
         });
     }

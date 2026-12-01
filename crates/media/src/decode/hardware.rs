@@ -226,8 +226,19 @@ pub(super) fn sync_surface(picture: &ffmpeg::frame::Video) -> MediaResult<()> {
     // context whose device context is an AVVAAPIDeviceContext.
     let status = unsafe {
         let frame = picture.as_ptr();
-        let frames = (*(*frame).hw_frames_ctx).data as *const ffmpeg::ffi::AVHWFramesContext;
-        let device = (*(*frames).device_ctx).hwctx as *const ffmpeg::ffi::AVVAAPIDeviceContext;
+        let hw_frames_ctx = (*frame).hw_frames_ctx;
+        if hw_frames_ctx.is_null() || (*hw_frames_ctx).data.is_null() {
+            return Err("sync surface: missing hardware frames context".to_owned());
+        }
+        let frames = (*hw_frames_ctx).data as *const ffmpeg::ffi::AVHWFramesContext;
+        let device_ctx = (*frames).device_ctx;
+        if device_ctx.is_null() || (*device_ctx).hwctx.is_null() {
+            return Err("sync surface: missing VAAPI device context".to_owned());
+        }
+        let device = (*device_ctx).hwctx as *const ffmpeg::ffi::AVVAAPIDeviceContext;
+        if (*device).display.is_null() {
+            return Err("sync surface: missing VAAPI display".to_owned());
+        }
         sync(
             (*device).display as *mut _,
             (*frame).data[3] as usize as u32,
@@ -258,7 +269,17 @@ pub(super) fn download(
     // buffers are writable; transfer allocates them when it has none.
     unsafe {
         let (src, dst) = (picture.as_ptr(), into.as_mut_ptr());
-        if (*dst).buf[0].is_null() || ((*dst).width, (*dst).height) != ((*src).width, (*src).height)
+        let expected_sw_format =
+            if !(*src).hw_frames_ctx.is_null() && !(*(*src).hw_frames_ctx).data.is_null() {
+                let frames = (*(*src).hw_frames_ctx).data as *const ffmpeg::ffi::AVHWFramesContext;
+                Some(crate::decode::raw_enum(std::ptr::addr_of!((*frames).sw_format)) as i32)
+            } else {
+                None
+            };
+        let format_changed = expected_sw_format.is_some_and(|sw| (*dst).format != sw);
+        if (*dst).buf[0].is_null()
+            || ((*dst).width, (*dst).height) != ((*src).width, (*src).height)
+            || format_changed
         {
             ffmpeg::ffi::av_frame_unref(dst);
         }

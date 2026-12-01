@@ -117,6 +117,7 @@ pub(super) fn card(ui: &Ui, id: ClipId, clip: &Clip, value_w: f32, card_inner: f
                     true,
                 )
                 .on_press(move |ui: &mut Ui| {
+                    ui.details.discard_focus();
                     ui.editor
                         .edit_clip_shape(id, |shape| *shape = Shape::new(shape.kind));
                 }),

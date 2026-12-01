@@ -1470,3 +1470,27 @@ fn a_script_stuck_in_one_built_in_call_is_refused_and_the_editor_goes_on() {
     assert_eq!(clips.len(), 1, "{clips:?}");
     assert_eq!(clips[0]["name"], "After");
 }
+
+#[test]
+fn new_without_extension_refuses_to_overwrite_existing_project() {
+    let dir = Dir::new("new-no-ext");
+    let (code, created) = dir.eddie(&["new", "film.eddie"]);
+    assert_eq!(code, 0, "{created}");
+    let (code, added) = dir.eddie(&["run", "film.eddie", "-e", "addTitle('Keep', 0, 1)"]);
+    assert_eq!(code, 0, "{added}");
+
+    // Omitting `.eddie` must refuse rather than overwriting `film.eddie`.
+    let (code, refused) = dir.eddie(&["new", "film"]);
+    assert_eq!(code, 1, "{refused}");
+    assert_eq!(refused["ok"], false, "{refused}");
+    assert!(
+        refused["error"]
+            .as_str()
+            .unwrap()
+            .contains("already exists"),
+        "{refused}"
+    );
+    let saved: Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.0.join("film.eddie")).unwrap()).unwrap();
+    assert_eq!(saved["timeline"]["clips"].as_array().unwrap().len(), 1);
+}

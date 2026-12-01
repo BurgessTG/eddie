@@ -113,3 +113,65 @@ fn every_bound_chord_is_one_the_window_can_read() {
         }
     }
 }
+
+#[test]
+fn hidden_bin_search_loses_focus_and_esc_closes_pickers_before_modals() {
+    use crate::testing;
+    use eddie_core::Action;
+
+    let mut rt = testing::window(super::Ui::headless());
+    rt.state.search.focused = true;
+    rt.state.bin_graphics = true;
+    rt.frame(testing::FRAME);
+    assert!(
+        !rt.state.search.focused && !rt.state.typing(),
+        "switching to Graphics must blur hidden bin search"
+    );
+
+    // Esc closes Settings Format dropdown before closing Settings itself.
+    rt.state.show_settings = true;
+    rt.state.settings.formats_open = true;
+    rt.state.act(Action::Deselect);
+    assert!(!rt.state.settings.formats_open);
+    assert!(rt.state.show_settings, "Settings must stay open");
+    rt.state.act(Action::Deselect);
+    assert!(!rt.state.show_settings);
+
+    // Esc cancels Chroma key eyedropper before deselecting the clip.
+    rt.state.editor.run_console("addTitle('A', 0, 2)".into());
+    let id = rt.state.editor.timeline.clips[0].id;
+    rt.state.editor.selected = Some(id);
+    rt.state.key_pick = Some(id);
+    rt.state.act(Action::Deselect);
+    assert_eq!(rt.state.key_pick, None);
+    assert_eq!(rt.state.editor.selected, Some(id));
+}
+
+#[test]
+fn title_drag_coalesces_into_one_undo_step() {
+    use crate::testing;
+
+    let mut ui = super::Ui::headless();
+    ui.editor.run_console("addTitle('Drag me', 0, 2)".into());
+    let id = ui.editor.timeline.clips[0].id;
+    let mut rt = testing::window(ui);
+    rt.frame(testing::FRAME);
+
+    // Simulate a multi-frame title drag on the monitor: pointer_held must stay true.
+    let before = rt.state.editor.timeline.clip(id).unwrap().clone();
+    let look = before.text;
+    rt.state.title_drag = Some((before, look));
+    for step in 1..=5 {
+        rt.state.editor.timeline.clip_mut(id).unwrap().text.x = f64::from(step) * 0.05;
+        rt.frame(testing::FRAME);
+    }
+    rt.state.title_drag = None;
+    rt.frame(testing::FRAME);
+
+    assert!(rt.state.editor.step_history(false), "one undo step");
+    assert_eq!(
+        rt.state.editor.timeline.clip(id).unwrap().text.x,
+        0.0,
+        "a single Undo must revert the entire drag, not one frame"
+    );
+}

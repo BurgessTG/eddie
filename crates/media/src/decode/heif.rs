@@ -67,13 +67,24 @@ pub(crate) fn heif_picture(input: &ffmpeg::format::context::Input) -> Option<Hei
     // the open input and are only read while it lives.
     let grid = unsafe {
         let context = &*input.as_ptr();
-        (0..context.nb_stream_groups as usize)
-            .map(|index| &**context.stream_groups.add(index))
+        let groups = if context.stream_groups.is_null() {
+            0
+        } else {
+            context.nb_stream_groups as usize
+        };
+        (0..groups)
+            .filter_map(|index| {
+                let ptr = *context.stream_groups.add(index);
+                (!ptr.is_null()).then(|| &*ptr)
+            })
             .filter(|group| {
                 raw_enum(std::ptr::addr_of!(group.type_))
                     == ffi::AVStreamGroupParamsType::AV_STREAM_GROUP_PARAMS_TILE_GRID as u32
+                    && !group.params.tile_grid.is_null()
                     // The CLI reads a one-tile grid as its stream.
                     && (*group.params.tile_grid).nb_tiles > 1
+                    && !(*group.params.tile_grid).offsets.is_null()
+                    && !group.streams.is_null()
             })
             .max_by_key(|group| {
                 let grid = &*group.params.tile_grid;
@@ -82,16 +93,29 @@ pub(crate) fn heif_picture(input: &ffmpeg::format::context::Input) -> Option<Hei
                     i64::from(grid.width) * i64::from(grid.height),
                 )
             })
-            .map(|group| {
+            .and_then(|group| {
                 let grid = &*group.params.tile_grid;
                 let offsets = std::slice::from_raw_parts(grid.offsets, grid.nb_tiles as usize);
-                let tiles = offsets
+                let nb_streams = group.nb_streams as usize;
+                let tiles: Vec<_> = offsets
                     .iter()
                     .map(|tile| {
-                        let stream = &**group.streams.add(tile.idx as usize);
-                        (stream.index as usize, (tile.horizontal, tile.vertical))
+                        let idx = tile.idx as usize;
+                        if idx >= nb_streams {
+                            return None;
+                        }
+                        let stream_ptr = *group.streams.add(idx);
+                        if stream_ptr.is_null() {
+                            return None;
+                        }
+                        let stream = &*stream_ptr;
+                        let stream_index = usize::try_from(stream.index).ok()?;
+                        Some((stream_index, (tile.horizontal, tile.vertical)))
                     })
-                    .collect();
+                    .collect::<Option<Vec<_>>>()?;
+                if tiles.len() <= 1 {
+                    return None;
+                }
                 let matrix = ffi::av_packet_side_data_get(
                     grid.coded_side_data,
                     grid.nb_coded_side_data,
@@ -102,13 +126,13 @@ pub(crate) fn heif_picture(input: &ffmpeg::format::context::Input) -> Option<Hei
                 } else {
                     matrix_orientation((*matrix).data.cast())
                 };
-                TileGrid {
+                Some(TileGrid {
                     tiles,
                     crop: (grid.horizontal_offset, grid.vertical_offset),
                     width: grid.width.max(1) as u32,
                     height: grid.height.max(1) as u32,
                     orientation,
-                }
+                })
             })
     };
     Some(match grid {
@@ -126,14 +150,16 @@ impl VideoDecoder {
     pub(super) fn join_tiles(&mut self, grid: &TileGrid) -> MediaResult<()> {
         let settings = |stream: usize| {
             self.input.stream(stream).map(|stream| {
-                // SAFETY: the parameters belong to the open input.
+                let parameters = stream.parameters();
+                // SAFETY: `parameters` lives for this block; non-empty extradata is valid.
                 unsafe {
-                    let parameters = &*stream.parameters().as_ptr();
-                    std::slice::from_raw_parts(
-                        parameters.extradata,
-                        parameters.extradata_size.max(0) as usize,
-                    )
-                    .to_vec()
+                    let raw = &*parameters.as_ptr();
+                    if raw.extradata.is_null() || raw.extradata_size <= 0 {
+                        Vec::new()
+                    } else {
+                        std::slice::from_raw_parts(raw.extradata, raw.extradata_size as usize)
+                            .to_vec()
+                    }
                 }
             })
         };

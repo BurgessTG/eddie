@@ -23,6 +23,9 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 target=${CARGO_TARGET_DIR:-$root/target}
+mkdir -p "$target"
+target=$(cd "$target" && pwd -P)
+export CARGO_TARGET_DIR="$target"
 out=${1:-$target/release}
 app=$out/Eddie.app
 macos=$app/Contents/MacOS

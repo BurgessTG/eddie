@@ -20,6 +20,8 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 target=${CARGO_TARGET_DIR:-$root/target}
+mkdir -p "$target"
+target=$(cd "$target" && pwd -P)
 prefix=$target/ffmpeg-macos
 downloads=$target/ffmpeg-sources
 build=$prefix/build

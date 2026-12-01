@@ -105,6 +105,8 @@ jobs:
       - name: Tools
         run: pacman -Syu --noconfirm --needed base-devel git openssh pacman-contrib
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: A user for makepkg, with the AUR key
         env:
           AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}
@@ -128,5 +130,15 @@ jobs:
         env:
           BUILD: ${{ needs.app.outputs.build }}
         run: |
-          sudo -u builder -H env AUR_BUILD=1 \
+          # Only update eddie-git when this tag sits on master and matches
+          # master's aur-git PKGBUILD, so a patch release branched off an
+          # older tag never overwrites eddie-git with an older PKGBUILD.
+          git fetch --no-tags origin master
+          skip_git=0
+          if ! git merge-base --is-ancestor HEAD FETCH_HEAD || \
+             ! git diff --quiet HEAD FETCH_HEAD -- packaging/aur-git/PKGBUILD; then
+            echo "::notice::Tag $GITHUB_REF_NAME does not match master's eddie-git PKGBUILD; skipping eddie-git"
+            skip_git=1
+          fi
+          sudo -u builder -H env AUR_BUILD=1 SKIP_EDDIE_GIT="$skip_git" \
             sh packaging/release/aur.sh "$GITHUB_REF_NAME" "$BUILD" /home/builder/aur

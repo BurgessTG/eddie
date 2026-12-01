@@ -42,13 +42,29 @@ impl Editor {
 
         let templates = self.cut_together(&target)?;
         let original_end = target.end();
+        let eps = 8.0 * f64::EPSILON * original_end.abs().max(1.0);
+        let new_end = target.start + kept_total;
+        // Skip rippling a lane that holds another clip overlapping the removed
+        // gap (e.g. a music bed), so shifting followers cannot create overlaps.
+        let blocked: Vec<(openreel_engine::ClipKind, usize)> = self
+            .timeline
+            .clips
+            .iter()
+            .filter(|clip| {
+                templates.iter().all(|template| template.id != clip.id)
+                    && clip.start < original_end - eps
+                    && clip.end() > new_end + eps
+            })
+            .map(|clip| (clip.kind, clip.track))
+            .collect();
         let followers: Vec<ClipId> = self
             .timeline
             .clips
             .iter()
             .filter(|clip| {
                 templates.iter().all(|template| template.id != clip.id)
-                    && clip.start >= original_end - f64::EPSILON
+                    && clip.start >= original_end - eps
+                    && !blocked.contains(&(clip.kind, clip.track))
             })
             .map(|clip| clip.id)
             .collect();

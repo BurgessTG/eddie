@@ -34,8 +34,7 @@ offers the newest build.
   the newest release, signed and notarized. Unzip it and move Eddie to
   Applications; it updates itself after that.
   [The preview](https://github.com/BurgessTG/eddie/releases/download/preview/Eddie-macos-arm64.zip)
-  is the newest `master` commit CI passed. Until the first release is
-  tagged, only the preview link works.
+  is the newest `master` commit CI passed.
 - **Arch Linux:** see [Install on Arch](#install-on-arch).
 
 ## Features
@@ -61,9 +60,11 @@ offers the newest build.
   export renders.
 - Speed per clip from 0.25× to 4×, with the sound kept at its pitch,
   clips played backwards, and shaky footage stabilized at three levels.
-- Keyframes: position, scale, rotation, opacity and volume change from
-  key to key, set from the diamonds in Details or by dragging the picture
-  on the monitor, and play the same in preview and export.
+- Keyframes: position, scale, rotation, opacity, colour adjustments,
+  title placement/size and volume change from key to key with selectable
+  easing (linear, ease-in, ease-out, ease-in-out), set from the diamonds
+  in Details or by dragging on the monitor, and play the same in preview
+  and export.
 - Transitions between clips: mix, dip to black or white, and wipes and
   slides in four directions, from 0.1 to 5 seconds, picked from tiles in
   Details that picture each one, with the sound crossfading under them.
@@ -191,7 +192,8 @@ Open Settings with the gear beside Export (Ctrl+,) for hardware decode
 (VAAPI on Linux, VideoToolbox on macOS, off by default), proxies (light
 copies of footage wider than 960 pixels for the preview, off by default),
 hardware encode (NVENC on an NVIDIA GPU, Linux, off by default), the
-speech provider, its model and the project format.
+speech provider and model, the project format, default photo length and
+updates (Releases, Previews or Off).
 
 ### macOS app
 
@@ -212,7 +214,8 @@ source for it (`packaging/macos/ffmpeg.sh`; the first build downloads the
 sources) with x264, FreeType, HarfBuzz, dav1d, vid.stab and LAME. The app
 is about 52 MB, carries seven libraries and asks for macOS 11.0 or later on
 Apple Silicon. It reads what FFmpeg decodes itself (H.264, HEVC, ProRes, VP9
-and the rest) and AV1 through dav1d, and exports H.264 with AAC.
+and the rest) and AV1 through dav1d, and exports H.264/AAC MP4, audio-only
+(MP3, WAV, AAC, FLAC) and looping GIFs.
 
 This was checked on two machines, each running the copy it built: a
 virtual machine on macOS 15.7 with Homebrew and the checkout moved away,
@@ -240,8 +243,9 @@ packaging/macos/notarize.sh              # writes Eddie-<version>-macos-arm64.zi
 
 `notarize.sh` reads Apple's credentials from the keychain profile
 `eddie-notary`; its first lines say how to store it. Both ran on macOS
-26.6 with Xcode 26.6: Apple accepted the app, which needs no
-entitlements, and Gatekeeper reports it as a notarized Developer ID app.
+26.6 with Xcode 26.6: Apple accepted the app (carrying only the
+microphone entitlement for voiceover), and Gatekeeper reports it as a
+notarized Developer ID app.
 
 ### GPU transcription
 
@@ -370,19 +374,23 @@ macOS.
 | Key | Action |
 | --- | --- |
 | Space | Play / pause |
+| J / K / L | Shuttle reverse / stop / forward (faster each press) |
 | ← / → | Step one frame (Shift: one second) |
-| ↑ / ↓ | Previous / next cut |
+| ↑ / ↓ or `[` / `]` | Previous / next cut |
 | Home / End | Go to start / end |
 | S or B | Split at the playhead |
+| F | Freeze frame |
 | T | Add title |
 | R | Record voiceover |
 | M / Alt+M | Add marker / add one in a new colour (Option on macOS) |
 | Shift+M / Alt+Shift+M | Next / previous marker |
 | N | Toggle magnet |
-| Delete | Delete the selected clip |
-| Ctrl+Z / Ctrl+Shift+Z | Undo / redo |
+| Ctrl+C / X / V / D | Copy / cut / paste / duplicate clip |
+| Delete / Shift+Delete | Delete clip / ripple delete (Backspace works too) |
+| Esc | Deselect |
+| Ctrl+Z / Ctrl+Shift+Z or Ctrl+Y | Undo / redo |
 | Ctrl+= / Ctrl+- / Shift+Z | Zoom in / out / fit timeline |
-| Ctrl+N / O / S | New / open / save project |
+| Ctrl+N / O / S / Shift+S | New / open / save / save project as |
 | Ctrl+I / Ctrl+E | Import media / export |
 | Ctrl+, | Settings |
 | Ctrl+Q | Quit, asking to save unsaved changes (Cmd+Q on macOS) |

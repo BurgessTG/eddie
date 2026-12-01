@@ -81,7 +81,7 @@ Usage: eddie <command> <project.eddie> ...
                                      grammar and the rules that prevent the
                                      usual mistakes
   --version                          the version, and what local transcription
-                                     runs on in this build (cpu, cuda, vulkan)
+                                     runs on in this build (cpu, cuda, vulkan, metal)
 
 Live editing. While a project is open in the Eddie window or in `serve`,
 every command above goes to that editor instead of the file: edits show in
@@ -261,6 +261,15 @@ fn params(command: &str, args: &[String]) -> Result<Value, String> {
             .map(|number| json!(number))
             .ok_or_else(|| format!("--{key} needs a positive number")),
     };
+    let positive_int = |key: &str| match values.get(key) {
+        None => Ok(Value::Null),
+        Some(value) => value
+            .as_str()
+            .and_then(|text| text.parse::<u64>().ok())
+            .filter(|number| *number > 0)
+            .map(|number| json!(number))
+            .ok_or_else(|| format!("--{key} needs a positive whole number")),
+    };
     Ok(match command {
         "run" => {
             let code = match (values.get("e"), plain.as_slice()) {
@@ -306,7 +315,7 @@ fn params(command: &str, args: &[String]) -> Result<Value, String> {
                 "range": at(1, "<range|time>")?,
                 "directory": absolute(at(2, "<out-dir>")?)?,
                 "every": positive("every")?,
-                "width": positive("width")?,
+                "width": positive_int("width")?,
             })
         }
         "export" => {
@@ -434,13 +443,13 @@ impl Session {
     }
 }
 
-/// Media still coming in, reversed and stabilized clips' files included.
+/// Media still coming in, including remakes and pending noise measurements.
 fn importing(app: &Editor) -> bool {
-    app.import_rx.is_some() || !app.import_queue.is_empty() || app.remaking()
+    app.import_rx.is_some() || !app.import_queue.is_empty() || app.remaking() || app.noise_pending()
 }
 
 fn new(args: &[String]) -> Result<Value, String> {
-    let path = project_arg(args)?;
+    let path = super::project::project_file_path(&project_arg(args)?);
     if path.exists() {
         return Err(format!("{} already exists", path.display()));
     }

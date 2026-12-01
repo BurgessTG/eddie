@@ -25,6 +25,15 @@ pub struct StillTarget {
     time: f64,
 }
 
+fn source_hash(path: &str) -> u64 {
+    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+    for byte in path.as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash
+}
+
 impl Editor {
     /// Drop cached stills and the answer in flight after the timeline is
     /// replaced, so no picture from before can show.
@@ -62,7 +71,12 @@ impl Editor {
             None => (source.to_owned(), (info.width, info.height)),
         };
         Some(StillTarget {
-            key: (clip.id, (time * self.timeline.fps).round() as i64, width),
+            key: (
+                clip.id,
+                source_hash(&source),
+                (time * self.timeline.fps).round() as i64,
+                width,
+            ),
             size,
             source,
             time,
@@ -72,7 +86,7 @@ impl Editor {
     pub(super) fn request_still(&mut self, target: StillTarget, used: StillUse) {
         self.still_gen += 1;
         self.still_inflight = Some((self.still_gen, Some(target.key), used));
-        let width = target.key.2;
+        let width = target.key.3;
         self.still_decoder.request(
             self.still_gen,
             target.source,

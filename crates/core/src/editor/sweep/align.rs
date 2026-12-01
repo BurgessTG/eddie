@@ -175,6 +175,11 @@ fn place(turn: &TranscriptSegment, heard: &[(f64, f64, String)]) -> Option<Vec<T
     let ours: Vec<String> = words.iter().map(|word| key(word)).collect();
     let theirs: Vec<String> = heard.iter().map(|(_, _, text)| key(text)).collect();
     let (n, m) = (ours.len(), theirs.len());
+    // Cap the LCS DP table so a huge/malformed transcript cannot overflow u16
+    // or allocate hundreds of megabytes.
+    if n > 4096 || m > 4096 || (n + 1).saturating_mul(m + 1) > 4_000_000 {
+        return None;
+    }
     let mut table = vec![vec![0_u16; m + 1]; n + 1];
     for i in (0..n).rev() {
         for j in (0..m).rev() {

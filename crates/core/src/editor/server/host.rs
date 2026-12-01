@@ -14,6 +14,11 @@ use super::{connect_in, Server};
 const RETRY: Duration = Duration::from_secs(2);
 
 impl Editor {
+    /// Whether any live-socket agent job is running on this editor.
+    pub fn server_busy(&self) -> bool {
+        self.server.as_ref().is_some_and(Server::busy)
+    }
+
     /// Keep a window's socket on its open project and answer requests.
     pub(crate) fn serve_requests(&mut self) {
         if self.listen {

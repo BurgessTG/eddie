@@ -7,7 +7,7 @@
 <meta name="description" content="A fast native video editor for macOS and Linux. Import footage, let it find every shot and every word, and cut by hand or from any AI agent through the eddie command line.">
 <meta property="og:title" content="Eddie — the video editor your agent can drive">
 <meta property="og:description" content="A fast native video editor. Every shot found, every word transcribed, on your own computer. Cut by hand or from any agent.">
-<meta property="og:image" content="img/screenshot.png">
+<meta property="og:image" content="https://burgesstg.github.io/eddie/img/screenshot.png">
 <meta name="theme-color" content="#09090B">
 <link rel="icon" type="image/png" href="img/icon.png">
 <style>
@@ -193,9 +193,9 @@ footer .right { margin-left: auto; }
     <div class="grid">
       <div class="card"><div class="icon" style="--c:#3B82F6">🎬</div><h3>Every shot, found</h3><p>Curate checks every frame for real cuts, ignoring flashes, lighting changes and things passing the lens, then ranks the best ranges.</p></div>
       <div class="card"><div class="icon" style="--c:#8B5CF6">🗣️</div><h3>Every word, local</h3><p>Whisper transcribes on your machine, on Metal on a Mac or CUDA and Vulkan on Linux, with word timing for cuts that never clip a sentence.</p></div>
-      <div class="card"><div class="icon" style="--c:#F59E0B">✍️</div><h3>Captions that keep up</h3><p>Generated captions in five styles, including one that lights each word as it is spoken. Identical in preview and export.</p></div>
-      <div class="card"><div class="icon" style="--c:#22C55E">🎚️</div><h3>Sound that sits right</h3><p>Music ducks under speech, Clean voice tames a mic, and every export lands at -16 LUFS, the level the preview plays at.</p></div>
-      <div class="card"><div class="icon" style="--c:#EF4444">🧲</div><h3>A timeline with lanes</h3><p>Titles, video and sound each get their own lanes. Snap, trim, split, swap, detach audio for J and L cuts, undo anything.</p></div>
+      <div class="card"><div class="icon" style="--c:#F59E0B">✍️</div><h3>Titles, captions &amp; overlays</h3><p>Generated captions in five styles, eight built-in fonts, shapes, emoji stickers, chroma key, masks, blend modes and colour grading — identical in preview and export.</p></div>
+      <div class="card"><div class="icon" style="--c:#22C55E">🎚️</div><h3>Sound that sits right</h3><p>Record voiceovers, duck music under speech, reduce noise, clean up a voice, and export MP4, audio-only or GIF at -16 LUFS.</p></div>
+      <div class="card"><div class="icon" style="--c:#EF4444">🧲</div><h3>A timeline with lanes</h3><p>Stack title, video and sound lanes with transitions, keyframes, speed, reverse, stabilize, freeze frames, markers and linked J/L cuts.</p></div>
       <div class="card"><div class="icon" style="--c:#06B6D4">⚡</div><h3>Light on weak hardware</h3><p>0.2% CPU at idle. Hardware decode takes 4K HEVC playback from six cores to half of one. Short cuts are prerolled so they play straight through.</p></div>
     </div>
   </section>
@@ -333,9 +333,11 @@ newest().catch(() => {});
 
 for (const button of document.querySelectorAll(".copy button")) {
   button.addEventListener("click", async () => {
-    await navigator.clipboard.writeText(button.previousElementSibling.textContent);
-    button.textContent = "Copied";
-    setTimeout(() => (button.textContent = "Copy"), 1500);
+    try {
+      await navigator.clipboard.writeText(button.previousElementSibling.textContent);
+      button.textContent = "Copied";
+      setTimeout(() => (button.textContent = "Copy"), 1500);
+    } catch {}
   });
 }
 </script>

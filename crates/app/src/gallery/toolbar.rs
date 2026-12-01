@@ -236,7 +236,7 @@ fn filters_menu(filters: &GalleryFilters, popup: Option<Popup>, scenes: bool) ->
     } else {
         format!("Filters ({active})")
     };
-    theme::button(
+    let button = theme::button(
         "gallery-filters",
         &label,
         Variant::Secondary,
@@ -244,8 +244,12 @@ fn filters_menu(filters: &GalleryFilters, popup: Option<Popup>, scenes: bool) ->
         !scenes,
     )
     .role("combobox")
-    .expanded(popup.is_some_and(|popup| popup != Popup::Source && popup != Popup::Sort))
-    .on_press(|ui: &mut Ui| toggle(ui, Popup::Filters))
+    .expanded(popup.is_some_and(|popup| popup != Popup::Source && popup != Popup::Sort));
+    if !scenes {
+        button.on_press(|ui: &mut Ui| toggle(ui, Popup::Filters))
+    } else {
+        button
+    }
 }
 
 fn active_filters(filters: &GalleryFilters) -> usize {
@@ -293,14 +297,20 @@ pub(super) fn filter_controls(
             enabled,
         )
         .min_w(115.0),
-        theme::button(
-            "gallery-reset",
-            "Reset",
-            Variant::Ghost,
-            "Clear clip filters and restore Best first; keep the selected source",
-            enabled,
-        )
-        .on_press(reset),
+        {
+            let button = theme::button(
+                "gallery-reset",
+                "Reset",
+                Variant::Ghost,
+                "Clear clip filters and restore Best first; keep the selected source",
+                enabled,
+            );
+            if enabled {
+                button.on_press(reset)
+            } else {
+                button
+            }
+        },
     ]
 }
 

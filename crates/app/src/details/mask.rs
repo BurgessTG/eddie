@@ -40,7 +40,10 @@ pub(super) fn card(ui: &Ui, id: ClipId, clip: &Clip, value_w: f32, card_inner: f
             current.is_none(),
             (w, h),
         )
-        .on_press(move |ui: &mut Ui| ui.editor.edit_clip_mask(id, |mask| *mask = None)),
+        .on_press(move |ui: &mut Ui| {
+            ui.details.discard_focus();
+            ui.editor.edit_clip_mask(id, |mask| *mask = None);
+        }),
     ];
     let pictures = shape_pictures((w, h));
     for (shape, pixels) in MaskShape::ALL.into_iter().zip(pictures) {
@@ -108,7 +111,7 @@ pub(super) fn card(ui: &Ui, id: ClipId, clip: &Clip, value_w: f32, card_inner: f
         mask.rotation as f32,
         -180.0..=180.0,
         value_w,
-        |e, id, v| e.edit_clip_mask(id, |m| m.get_or_insert_default().rotation = f64::from(v)),
+        rotation_at,
         "Turn the shape clockwise on the picture, in degrees",
     ));
     rows.push(slider_row(
@@ -158,6 +161,7 @@ pub(super) fn card(ui: &Ui, id: ClipId, clip: &Clip, value_w: f32, card_inner: f
                     true,
                 )
                 .on_press(move |ui: &mut Ui| {
+                    ui.details.discard_focus();
                     ui.editor.edit_clip_mask(id, |mask| {
                         if let Some(mask) = mask {
                             *mask = Mask::new(mask.shape);
@@ -170,6 +174,24 @@ pub(super) fn card(ui: &Ui, id: ClipId, clip: &Clip, value_w: f32, card_inner: f
         .py(2.0),
     );
     section("Mask", rows)
+}
+
+/// The Rotation slider's handle at `position`, in the whole degrees the field
+/// shows; a keyboard step smaller than half a degree still turns one degree.
+fn rotation_at(editor: &mut eddie_core::Editor, id: ClipId, position: f32) {
+    let Some(current) = editor
+        .timeline
+        .clip(id)
+        .and_then(|clip| clip.mask.map(|m| m.rotation))
+    else {
+        return;
+    };
+    let wanted = f64::from(position);
+    let mut angle = wanted.round();
+    if angle == current && wanted != current {
+        angle += (wanted - current).signum();
+    }
+    editor.edit_clip_mask(id, |m| m.get_or_insert_default().rotation = angle);
 }
 
 fn position(ui: &Ui, value_w: f32) -> El {

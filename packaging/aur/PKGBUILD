@@ -1,6 +1,6 @@
 # Maintainer: Jacob Burgess
 pkgname=eddie
-pkgver=0.2.0
+pkgver=0.3.1
 pkgrel=1
 # Commits on master at the tag, so Eddie can tell a newer build from this
 # one. The release workflow sets it.
@@ -14,15 +14,14 @@ depends=('ffmpeg' 'gtk3' 'glib2' 'alsa-lib' 'fontconfig' 'libgcc' 'libstdc++'
          'hicolor-icon-theme')
 makedepends=('cargo' 'clang' 'cmake' 'pkgconf'
              'vulkan-headers' 'shaderc')
-optdepends=('inter-font: the interface font Eddie is designed with'
-            'libva-nvidia-driver: hardware decode on NVIDIA (Settings, off by default)'
+optdepends=('libva-nvidia-driver: hardware decode on NVIDIA (Settings, off by default)'
             'xdg-utils: Open folder after an export')
 conflicts=('eddie-git')
 options=('!lto' '!debug')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-# v0.2.0 is not tagged yet. `updpkgsums` fills this in when it is
-# (packaging/README.md).
-sha256sums=('TAG_v0.2.0_FIRST')
+# `packaging/release/aur.sh` fills pkgver, _build and sha256sums (`updpkgsums`)
+# when cutting a release (packaging/README.md).
+sha256sums=('SET_BY_AUR_SH')
 
 prepare() {
   cd "$pkgname-$pkgver"

@@ -159,3 +159,49 @@ fn a_finished_install_restarts_unless_the_project_needs_a_decision() {
         }
     }
 }
+
+#[test]
+fn disconnected_install_recovers_and_open_dialogs_defer_restart() {
+    use super::{Answer, Phase, sync};
+    use std::sync::mpsc;
+
+    let release = eddie_core::update::Release {
+        version: "99.0.0".into(),
+        build: 1,
+        commit: String::new(),
+        notes: "https://github.com/BurgessTG/eddie/releases".into(),
+        macos_arm64: None,
+    };
+
+    // Disconnected channel must not wedge Phase::Installing forever.
+    let mut ui = Ui::headless();
+    ui.updates = State::new(Some("http://127.0.0.1:9".into()));
+    ui.updates.checked = Some(Channel::Releases);
+    ui.updates.next = Some(std::time::Instant::now() + std::time::Duration::from_secs(3600));
+    ui.updates.phase = Phase::Installing(release.clone());
+    ui.act(eddie_core::Action::Quit);
+    assert!(
+        ui.editor.status.contains("Wait for the update"),
+        "do not close while update is installing: {}",
+        ui.editor.status
+    );
+    let (tx, rx) = mpsc::channel::<Answer>();
+    ui.updates.answers = Some(rx);
+    drop(tx);
+    sync(&mut ui, || {});
+    assert_eq!(ui.updates.phase, Phase::Available(release.clone()));
+    assert!(ui.updates.answers.is_none());
+
+    // Open settings dialog defers automatic restart until closed.
+    let app = std::path::PathBuf::from("/Applications/Eddie.app");
+    ui.updates.phase = Phase::Installing(release);
+    ui.show_settings = true;
+    let (tx, rx) = mpsc::channel();
+    ui.updates.answers = Some(rx);
+    tx.send(Answer::Installed(Ok(app.clone()))).unwrap();
+    sync(&mut ui, || {});
+    assert_eq!(ui.updates.take_relaunch(), None, "settings still open");
+    ui.show_settings = false;
+    sync(&mut ui, || {});
+    assert_eq!(ui.updates.take_relaunch(), Some(app));
+}

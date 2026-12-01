@@ -87,7 +87,7 @@ folder given. It needs Xcode's command line tools, Rust, and
 installed: it runs on Apple Silicon with macOS 11.0 or later.
 
 - `macos/Info.plist` declares the `.eddie` project type with Eddie as its
-  owner, and lists Eddie under Open With for movies and audio without
+  owner, and lists Eddie under Open With for movies, audio and images without
   making it their default app. The script sets the version from the root
   `Cargo.toml`.
 - `macos/icon.png` and `macos/project.png` are the app's and the project
@@ -132,8 +132,9 @@ installed: it runs on Apple Silicon with macOS 11.0 or later.
   keychain profile `eddie-notary` (its first lines say how to store it),
   staples Apple's ticket to the app and writes
   `Eddie-<version>-macos-arm64.zip` beside it. Both ran on macOS 26.6
-  with Xcode 26.6 (2026-11-12): the hardened runtime needed no
-  entitlements, Apple accepted the app in under a minute, `stapler
+  with Xcode 26.6 (2026-11-12): the hardened runtime carries only the
+  microphone entitlement (`macos/entitlements.plist`, for voiceover),
+  Apple accepted the app in under a minute, `stapler
   validate` passed and `spctl -a -vv` answers `accepted`,
   `source=Notarized Developer ID`.
 - When cargo cannot fetch Rune (`the SSL certificate is invalid`),
